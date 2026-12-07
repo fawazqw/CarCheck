@@ -1,21 +1,21 @@
-# فحص المسجل (CarCheck)
+# تطبيقات المسجل (CarUnit)
 
-تطبيق صغير لمسجلات السيارات بنظام أندرويد. يفحص الجهاز ويقول لك وش يثقّله:
+تطبيقان خفيفان لمسجلات السيارات بنظام أندرويد (مبنيين لمسجل UIS7862 / TS10 بأندرويد 10). ما يطلبون صلاحية إنترنت، فما يرسلون أي بيانات.
 
-- صحة الجهاز: الذاكرة، المساحة، الحرارة، تقييد المعالج، ومن متى آخر إعادة تشغيل
-- التطبيقات: اللي تبدأ مع التشغيل، واللي تشتغل بالخلفية، واللي ما تستخدمها، وحجم كل تطبيق
-- الإعدادات اللي تأثر على السرعة، مع زر يوديك لمكان كل إعداد
-- اختبار السلاسة وسرعة التخزين، مع سجل للمقارنة قبل وبعد
-- تقرير نصي تقدر تشاركه أو تحفظه
+## واجهة المسجل (CarHome)
+واجهة رئيسية داكنة جداً:
+- ساعة كبيرة، واليوم، والتاريخ الميلادي والهجري (أم القرى)
+- الأغنية الشغالة مع أزرار التحكم
+- شريط جهة السواق: يوتيوب، يوتيوب ميوزك، قوقل ماب، كل التطبيقات، السطوع
+- زر سطوع عائم فوق أي تطبيق، وتعتيم إضافي أخفت من أقل حد للجهاز، وليلي تلقائي مع الغروب، ويوقف التعتيم مع كاميرا الرجوع
 
-التطبيق ما يطلب صلاحية إنترنت، فما يرسل أي بيانات. يحتاج صلاحية وحدة بس: «الوصول لبيانات الاستخدام».
+التحميل: https://github.com/fawazqw/CarCheck/releases/latest/download/CarHome.apk
 
-## التحميل
-آخر نسخة جاهزة في صفحة Releases:
-https://github.com/fawazqw/CarCheck/releases/latest/download/CarCheck.apk
+## فحص المسجل (CarCheck)
+يفحص الجهاز ويقول لك وش يثقّله: صحة الجهاز، التطبيقات اللي تبدأ مع التشغيل أو تشتغل بالخلفية أو ما تستخدمها، الإعدادات اللي تأثر على السرعة، اختبار السلاسة وسرعة التخزين، وتقرير تقدر تشاركه.
 
-GitHub Actions يبني الملف تلقائياً مع كل تحديث.
+التحميل: https://github.com/fawazqw/CarCheck/releases/latest/download/CarCheck.apk
 
 ---
 
-A small diagnostic app for Android car head units (built for a UIS7862 / TS10 unit on Android 10). It reports device health, startup and background apps, unused apps, speed-related settings, smoothness and storage tests, and a shareable text report. No internet permission; it only needs Usage access.
+Two small apps for Android car head units. GitHub Actions builds both APKs on every push and publishes them as a release. Builds are signed with one fixed key (in `signing/`) so each new version installs over the previous one. The launcher uses the Readex Pro font (SIL Open Font License), fetched at build time.

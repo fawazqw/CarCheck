@@ -1,0 +1,72 @@
+package com.carunit.home;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Saved settings plus the brightness curve shared by the service and the screens. */
+final class Store {
+    private static final String FILE = "home";
+
+    /** Strongest dimming layer (0..1). The panel stays readable above it. */
+    static final float MAX_DIM = 0.95f;
+
+    private Store() {}
+
+    static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    static int level(Context c) { return sp(c).getInt("level", 100); }
+    static void setLevel(Context c, int v) { sp(c).edit().putInt("level", v).apply(); }
+
+    static boolean auto(Context c) { return sp(c).getBoolean("auto", true); }
+    static void setAuto(Context c, boolean v) { sp(c).edit().putBoolean("auto", v).putString("period", "").apply(); }
+
+    static int dayLevel(Context c) { return sp(c).getInt("day", 100); }
+    static void setDayLevel(Context c, int v) { sp(c).edit().putInt("day", v).apply(); }
+
+    static int nightLevel(Context c) { return sp(c).getInt("night", 30); }
+    static void setNightLevel(Context c, int v) { sp(c).edit().putInt("night", v).apply(); }
+
+    static boolean handleOn(Context c) { return sp(c).getBoolean("handle", true); }
+    static void setHandleOn(Context c, boolean v) { sp(c).edit().putBoolean("handle", v).apply(); }
+
+    static int handleY(Context c) { return sp(c).getInt("handleY", -1); }
+    static void setHandleY(Context c, int v) { sp(c).edit().putInt("handleY", v).apply(); }
+
+    static boolean cameraPause(Context c) { return sp(c).getBoolean("camera", true); }
+    static void setCameraPause(Context c, boolean v) { sp(c).edit().putBoolean("camera", v).apply(); }
+
+    static String period(Context c) { return sp(c).getString("period", ""); }
+    static void setPeriod(Context c, String v) { sp(c).edit().putString("period", v).apply(); }
+
+    static boolean setupShown(Context c) { return sp(c).getBoolean("setupShown", false); }
+    static void setSetupShown(Context c) { sp(c).edit().putBoolean("setupShown", true).apply(); }
+
+    static boolean hasLocation(Context c) { return sp(c).contains("lat"); }
+    static double lat(Context c) { return sp(c).getFloat("lat", 0f); }
+    static double lng(Context c) { return sp(c).getFloat("lng", 0f); }
+    static long locTime(Context c) { return sp(c).getLong("locTime", 0L); }
+
+    static void setLocation(Context c, double lat, double lng) {
+        sp(c).edit().putFloat("lat", (float) lat).putFloat("lng", (float) lng)
+                .putLong("locTime", System.currentTimeMillis()).apply();
+    }
+
+    static int clamp(int v) {
+        return v < 0 ? 0 : (v > 100 ? 100 : v);
+    }
+
+    /** System brightness (0..255) for a slider level: full range from 100 down to 30, then held at the minimum. */
+    static int sys(int level) {
+        if (level <= 30) return 5;
+        return Math.round(5 + (level - 30) / 70f * 250f);
+    }
+
+    /** Extra dimming layer for a slider level: none above 50, growing to MAX_DIM at 0. */
+    static float dim(int level) {
+        if (level >= 50) return 0f;
+        float x = (50 - level) / 50f;
+        return (float) Math.pow(x, 1.15) * MAX_DIM;
+    }
+}

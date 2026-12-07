@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.carunit.home'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.carunit.home'
+        minSdk 26
+        // The unit runs Android 10.
+        targetSdk 29
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        // One fixed key so every new build installs over the previous one.
+        stable {
+            storeFile rootProject.file('signing/carunit.jks')
+            storePassword 'carunit-store'
+            keyAlias 'carunit'
+            keyPassword 'carunit-store'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.stable
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
