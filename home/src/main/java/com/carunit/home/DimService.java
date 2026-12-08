@@ -129,6 +129,7 @@ public class DimService extends AccessibilityService implements Panel.Host {
         removeView(dimView);
         dimView = null;
         if (instance == this) instance = null;
+        DimStateProvider.set(this, 0f);
     }
 
     // ---------------------------------------------------------------- public controls
@@ -320,6 +321,7 @@ public class DimService extends AccessibilityService implements Panel.Host {
         if (dimView == null) return;
         float a = cameraActive ? 0f : Store.dim(level);
         dimView.setBackgroundColor(Color.argb(Math.round(a * 255f), 0, 0, 0));
+        DimStateProvider.set(this, a);
     }
 
     // ---------------------------------------------------------------- day and night

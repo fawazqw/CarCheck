@@ -1,0 +1,173 @@
+package com.carunit.cams;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** The steps that make the app work: the overlay service, location, the sites file. */
+public class SetupActivity extends Activity {
+    private static final int REQ_LOC = 21;
+    private static final int REQ_BG = 22;
+    private LinearLayout steps;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        Screen.dark(this);
+        super.onCreate(state);
+        LinearLayout col = U.col(this);
+        col.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        col.setPadding(U.u(30), U.u(16), U.u(30), U.u(24));
+        col.addView(Screen.header(this, "خطوات التشغيل", "الكاميرات"), U.matchWrap());
+        steps = U.col(this);
+        col.addView(steps, U.m(U.matchWrap(), 0, 14, 0, 0));
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(U.BG);
+        sv.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(sv);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+        Tracker.start(this);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (!Import.onResult(this, req, res, data)) super.onActivityResult(req, res, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        Import.onPermission(this, req);
+        refresh();
+        Tracker.start(this);
+    }
+
+    private void refresh() {
+        steps.removeAllViews();
+        steps.addView(step("خدمة التنبيهات",
+                "من «إمكانية الوصول» فعّل «الكاميرات: التنبيهات». هي اللي ترسم الفقاعة ولوحة السرعة فوق قوقل ماب وأي تطبيق، وتعرف بس اسم التطبيق اللي قدامك.",
+                serviceOn(), "تفعيل", new Runnable() {
+                    @Override
+                    public void run() {
+                        open(Settings.ACTION_ACCESSIBILITY_SETTINGS, null);
+                    }
+                }, false), lp());
+        boolean fine = has(Manifest.permission.ACCESS_FINE_LOCATION);
+        steps.addView(step("الموقع", "عشان يعرف وين أنت ومن أي اتجاه جاي. الموقع ما يطلع من الجهاز.",
+                fine, "سماح", new Runnable() {
+                    @Override
+                    public void run() {
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
+                    }
+                }, false), lp());
+        if (Build.VERSION.SDK_INT >= 29) {
+            steps.addView(step("الموقع طوال الوقت", "اختر «السماح طوال الوقت»، عشان التنبيه يشتغل وأنت في قوقل ماب أو أي تطبيق ثاني.",
+                    has(Manifest.permission.ACCESS_BACKGROUND_LOCATION), "سماح", new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!has(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                                Screen.toast(SetupActivity.this, "اسمح بالموقع أول");
+                                return;
+                            }
+                            requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG);
+                            if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return;
+                            if (!has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+                                open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                            }
+                        }
+                    }, false), lp());
+        }
+        int n = Core.get(this).store.count();
+        steps.addView(step("ملف المواقع", n > 0 ? "فيه " + n + " موقع. تقدر ترفع الملف من جديد متى ما تحدّث." : "ارفع ملف الإكسل حق المواقع (xlsx أو csv).",
+                n > 0, n > 0 ? "تحديث" : "استيراد", new Runnable() {
+                    @Override
+                    public void run() {
+                        Import.pick(SetupActivity.this);
+                    }
+                }, false), lp());
+        Core core = Core.get(this);
+        boolean roads = core.roads() != null;
+        steps.addView(step("خريطة منطقة حائل", roads ? "محمّلة وتشتغل بدون نت. منها يعرف التطبيق الطريق اللي أنت عليه."
+                : core.roadsReady() ? "ما لقيت بيانات الطرق في هذي النسخة. التنبيهات تشتغل، بس لوحة السرعة تحتاجها." : "تتجهز...",
+                roads, null, null, false), lp());
+        steps.addView(step("قراءة الملفات (اختياري)", "يحتاجها التطبيق بس إذا المسجل ما فيه برنامج ملفات، عشان يدوّر على الإكسل في التنزيلات والفلاش.",
+                has(Manifest.permission.READ_EXTERNAL_STORAGE), "سماح", new Runnable() {
+                    @Override
+                    public void run() {
+                        requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, Import.REQ_FILES + 1);
+                    }
+                }, true), lp());
+    }
+
+    private LinearLayout.LayoutParams lp() {
+        return U.m(U.matchWrap(), 0, 0, 0, 10);
+    }
+
+    private boolean has(String perm) {
+        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean serviceOn() {
+        try {
+            String list = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return list != null && list.contains(getPackageName() + "/");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void open(String action, Uri data) {
+        try {
+            Intent i = new Intent(action);
+            if (data != null) i.setData(data);
+            startActivity(i);
+        } catch (Throwable t) {
+            Screen.toast(this, "ما قدرت أفتح الإعداد");
+        }
+    }
+
+    private View step(String title, String detail, boolean done, String action, final Runnable onAction, boolean optional) {
+        LinearLayout row = U.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(U.box(0xFF0D0D0D, 0xFF1F1F1F, 18));
+        row.setPadding(U.u(18), U.u(14), U.u(18), U.u(14));
+        View dot = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(done ? U.GOOD : optional ? 0xFF5A5A5A : U.ACCENT);
+        dot.setBackground(g);
+        row.addView(dot, U.lp(U.u(12), U.u(12)));
+        LinearLayout texts = U.col(this);
+        texts.addView(U.text(this, title, 18, U.TEXT, U.W_MEDIUM), U.wrap());
+        TextView d = U.text(this, detail, 14, U.TEXT2, U.W_REGULAR);
+        d.setLineSpacing(0, 1.25f);
+        texts.addView(d, U.m(U.wrap(), 0, 5, 0, 0));
+        row.addView(texts, U.m(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f), 14, 0, 14, 0));
+        if (action != null && onAction != null) {
+            TextView b = U.button(this, action, !done, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onAction.run();
+                }
+            });
+            row.addView(b, U.wrap());
+        }
+        return row;
+    }
+}

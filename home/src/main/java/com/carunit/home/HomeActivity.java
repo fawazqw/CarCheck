@@ -63,6 +63,24 @@ public class HomeActivity extends Activity {
     private boolean noAccess;
     private boolean receiverOn;
 
+    private CamCard camCard;
+    private View camDock;
+    private boolean camReceiverOn;
+    private final Runnable camStale = new Runnable() {
+        @Override
+        public void run() {
+            if (camCard != null) camCard.hide();
+        }
+    };
+    private final BroadcastReceiver camReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (camCard == null) return;
+            main.removeCallbacks(camStale);
+            if (camCard.update(i)) main.postDelayed(camStale, 6000);
+        }
+    };
+
     private final BroadcastReceiver clockReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
@@ -124,11 +142,20 @@ public class HomeActivity extends Activity {
         receiverOn = true;
         updateClock();
         connectMedia();
+        try {
+            registerReceiver(camReceiver, new IntentFilter(CamCard.ACTION), CamCard.PERMISSION, main);
+            camReceiverOn = true;
+        } catch (Throwable ignored) {
+            camReceiverOn = false;
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        boolean cams = installed(CamCard.CAMS);
+        if (camDock != null) camDock.setVisibility(cams ? View.VISIBLE : View.GONE);
+        if (!cams && camCard != null) camCard.hide();
         if (!Store.setupShown(this)) {
             Store.setSetupShown(this);
             startActivity(new Intent(this, SetupActivity.class));
@@ -146,6 +173,15 @@ public class HomeActivity extends Activity {
             receiverOn = false;
         }
         disconnectMedia();
+        if (camReceiverOn) {
+            try {
+                unregisterReceiver(camReceiver);
+            } catch (Throwable ignored) {
+                // already gone
+            }
+            camReceiverOn = false;
+        }
+        main.removeCallbacks(camStale);
         super.onStop();
     }
 
@@ -202,6 +238,9 @@ public class HomeActivity extends Activity {
         mainCol.addView(top, U.m(U.matchWrap(), 0, 6, 0, 0));
 
         mainCol.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        camCard = new CamCard(this);
+        mainCol.addView(camCard.root, U.wrap());
+        mainCol.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
         FrameLayout horizon = new FrameLayout(this);
         View line = new View(this);
@@ -221,6 +260,9 @@ public class HomeActivity extends Activity {
         dock.addView(dockItem(IconView.PLAY_CIRCLE, "يوتيوب", false, launcher(YT)), dockLp());
         dock.addView(dockItem(IconView.MUSIC, "ميوزك", false, launcher(YTM)), dockLp());
         dock.addView(dockItem(IconView.PIN, "قوقل ماب", false, launcher(MAPS)), dockLp());
+        camDock = dockItem(IconView.CAM, "الكاميرات", false, launcher(CamCard.CAMS));
+        camDock.setVisibility(installed(CamCard.CAMS) ? View.VISIBLE : View.GONE);
+        dock.addView(camDock, dockLp());
         dock.addView(dockItem(IconView.GRID, "التطبيقات", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -445,6 +487,15 @@ public class HomeActivity extends Activity {
         boolean playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
         if (playing) controller.getTransportControls().pause();
         else controller.getTransportControls().play();
+    }
+
+    private boolean installed(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private String appLabel(String pkg) {

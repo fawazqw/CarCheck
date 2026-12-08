@@ -1,0 +1,49 @@
+package com.carunit.cams;
+
+import android.content.Context;
+import android.content.Intent;
+
+/** Tells the launcher what to show on its camera card (only apps signed with our key can listen). */
+final class Shared {
+    static final String ACTION = "com.carunit.cams.LIVE";
+    static final String PERMISSION = "com.carunit.permission.SHARED";
+
+    private Shared() {}
+
+    static void toHome(Context c, Engine.Live l) {
+        if (l == null) return;
+        try {
+            Intent i = new Intent(ACTION);
+            i.setPackage(CamService.CARHOME);
+            boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
+            i.putExtra("fix", fresh);
+            i.putExtra("speed", Math.round(l.kmh));
+            i.putExtra("limit", l.limit);
+            i.putExtra("road", l.road == null ? "" : l.road);
+            i.putExtra("over", l.over);
+            i.putExtra("signOn", Prefs.signOn(c));
+            Engine.Alert a = l.alert;
+            i.putExtra("alert", a != null);
+            if (a != null) {
+                i.putExtra("aId", a.site.id);
+                i.putExtra("aType", a.site.type);
+                i.putExtra("aLabel", Overlays.label(a.site));
+                i.putExtra("aDist", a.dist);
+                i.putExtra("aTotal", a.total);
+                i.putExtra("aRoad", a.road);
+                i.putExtra("aDetect", a.detect);
+                i.putExtra("aLevel", a.level);
+                i.putExtra("aMaybe", a.maybe);
+                i.putExtra("aState", Overlays.stateText(a, Prefs.maybeMode(c) == Prefs.MAYBE_QUIET));
+            }
+            i.putExtra("nextDist", l.nextDist);
+            if (l.next != null) {
+                i.putExtra("nextId", l.next.id);
+                i.putExtra("nextType", l.next.type);
+            }
+            c.sendBroadcast(i, PERMISSION);
+        } catch (Throwable ignored) {
+            // the launcher is not there
+        }
+    }
+}

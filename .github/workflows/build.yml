@@ -25,17 +25,34 @@ jobs:
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/google/fonts.git /tmp/gfonts
           git -C /tmp/gfonts sparse-checkout set ofl/readexpro
-          mkdir -p home/src/main/assets/fonts
           f=$(ls /tmp/gfonts/ofl/readexpro/*.ttf | head -n 1)
-          cp "$f" home/src/main/assets/fonts/ReadexPro.ttf
-          cp /tmp/gfonts/ofl/readexpro/OFL.txt home/src/main/assets/fonts/OFL.txt || true
-          ls -la home/src/main/assets/fonts
-      - name: Build both apps
+          for m in home cams; do
+            mkdir -p $m/src/main/assets/fonts
+            cp "$f" $m/src/main/assets/fonts/ReadexPro.ttf
+            cp /tmp/gfonts/ofl/readexpro/OFL.txt $m/src/main/assets/fonts/OFL.txt || true
+          done
+          ls -la home/src/main/assets/fonts cams/src/main/assets/fonts
+      - name: Build the Hail region roads (OpenStreetMap, ODbL)
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          curl -fsSL --retry 3 -o /tmp/gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf
+          ls -la /tmp/gcc.osm.pbf
+          osmium extract -b 39.3,25.3,44.6,29.3 /tmp/gcc.osm.pbf -o /tmp/hail.osm.pbf --overwrite
+          osmium tags-filter /tmp/hail.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,road,residential,living_street -o /tmp/roads.osm.pbf --overwrite
+          osmium export /tmp/roads.osm.pbf -f geojsonseq --geometry-types=linestring -u type_id -o /tmp/roads.geojsonseq --overwrite
+          mkdir -p cams/src/main/assets/roads
+          python3 tools/roads/build_roads.py /tmp/roads.geojsonseq cams/src/main/assets/roads/hail.bin 39.3,25.3,44.6,29.3
+          ls -la cams/src/main/assets/roads
+      - name: Build the apps
         run: gradle --no-daemon assembleRelease
       - name: Rename
         run: |
           cp app/build/outputs/apk/release/app-release.apk CarCheck.apk
           cp home/build/outputs/apk/release/home-release.apk CarHome.apk
+          cp cams/build/outputs/apk/release/cams-release.apk CarCams.apk
+          ls -la *.apk
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -44,3 +61,4 @@ jobs:
           files: |
             CarHome.apk
             CarCheck.apk
+            CarCams.apk

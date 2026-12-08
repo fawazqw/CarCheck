@@ -4,3 +4,7 @@ local.properties
 *.iml
 .idea/
 .DS_Store
+# Built in CI
+home/src/main/assets/fonts/
+cams/src/main/assets/fonts/
+cams/src/main/assets/roads/

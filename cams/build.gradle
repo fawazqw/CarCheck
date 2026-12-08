@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.carunit.cams'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.carunit.cams'
+        minSdk 26
+        // The unit runs Android 10.
+        targetSdk 29
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        // The same fixed key as the other two apps: updates install over each other, and the
+        // launcher can share its dimming level and receive the camera card.
+        stable {
+            storeFile rootProject.file('signing/carunit.jks')
+            storePassword 'carunit-store'
+            keyAlias 'carunit'
+            keyPassword 'carunit-store'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.stable
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

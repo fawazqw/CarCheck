@@ -1,0 +1,485 @@
+package com.carunit.cams;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.ResolveInfo;
+import android.database.ContentObserver;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+
+import java.util.Locale;
+
+/**
+ * Draws the camera bubble, the speed sign and the question after passing a site above every
+ * app. It only learns which app is in front (to hide on our own screens and to honour
+ * "home screen only"); it reads nothing from the screen.
+ */
+public class CamService extends AccessibilityService implements Core.Watcher {
+    static CamService instance;
+
+    static final String CARHOME = "com.carunit.home";
+    static final Uri DIM_URI = Uri.parse("content://com.carunit.home.dim/state");
+    private static final String[] TRANSIENT = {"com.android.systemui", "inputmethod", "keyboard", "toast", "dialog", "popup"};
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private WindowManager wm;
+    private Core core;
+
+    private Overlays.Bubble bubble;
+    private WindowManager.LayoutParams bubbleLp;
+    private boolean bubbleShown;
+    private int bubbleShape = -1;
+    private float bubbleScale = -1;
+
+    private Overlays.SignPill sign;
+    private WindowManager.LayoutParams signLp;
+    private boolean signShown;
+    private float signScale = -1;
+
+    private Overlays.Prompt prompt;
+    private WindowManager.LayoutParams promptLp;
+    private long promptStart;
+
+    private String fgPkg = "";
+    private boolean inApp;
+    private String homePkg = "";
+    private boolean carHomeCard;
+    private float dim;
+    private long previewUntil;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+            handler.postDelayed(this, 2000);
+        }
+    };
+
+    private final Runnable promptTick = new Runnable() {
+        @Override
+        public void run() {
+            if (prompt == null) return;
+            float left = 1f - (SystemClock.uptimeMillis() - promptStart) / 12000f;
+            if (left <= 0) {
+                hidePrompt();
+                return;
+            }
+            prompt.left(left);
+            handler.postDelayed(this, 200);
+        }
+    };
+
+    private final ContentObserver dimObserver = new ContentObserver(handler) {
+        @Override
+        public void onChange(boolean selfChange) {
+            readDim();
+        }
+    };
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        U.init(this);
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        core = Core.get(this);
+        core.addWatcher(this);
+        Tracker.start(this);
+        homePkg = defaultHome();
+        carHomeCard = carHomeHasCard();
+        try {
+            getContentResolver().registerContentObserver(DIM_URI, false, dimObserver);
+        } catch (Throwable ignored) {
+            // the launcher is not installed
+        }
+        readDim();
+        handler.removeCallbacks(tick);
+        handler.post(tick);
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        String pkg = e.getPackageName() == null ? "" : e.getPackageName().toString();
+        String cls = e.getClassName() == null ? "" : e.getClassName().toString();
+        String key = (pkg + "/" + cls).toLowerCase(Locale.US);
+        for (String w : TRANSIENT) if (key.contains(w)) return;
+        if (pkg.isEmpty()) return;
+        if (pkg.equals(getPackageName())) {
+            if (!cls.endsWith("Activity")) return;
+            inApp = true;
+        } else {
+            inApp = false;
+        }
+        boolean wasCarHome = CARHOME.equals(fgPkg);
+        fgPkg = pkg;
+        if (CARHOME.equals(pkg) && !wasCarHome) {
+            homePkg = defaultHome();
+            carHomeCard = carHomeHasCard();
+            Shared.toHome(this, core.live());
+        }
+        refresh();
+    }
+
+    @Override
+    public void onInterrupt() {
+        // nothing to stop
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        cleanup();
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        cleanup();
+        super.onDestroy();
+    }
+
+    private void cleanup() {
+        handler.removeCallbacksAndMessages(null);
+        if (core != null) core.removeWatcher(this);
+        try {
+            getContentResolver().unregisterContentObserver(dimObserver);
+        } catch (Throwable ignored) {
+            // not registered
+        }
+        remove(bubble == null ? null : bubble.root);
+        remove(sign == null ? null : sign.root);
+        remove(prompt == null ? null : prompt.root);
+        bubble = null;
+        sign = null;
+        prompt = null;
+        bubbleShown = false;
+        signShown = false;
+        if (instance == this) instance = null;
+    }
+
+    // ---------------------------------------------------------------- Core.Watcher
+
+    @Override
+    public void onLive(Engine.Live l) {
+        refresh();
+        if (CARHOME.equals(fgPkg)) Shared.toHome(this, l);
+    }
+
+    @Override
+    public void onPrompt(final Site s, final boolean stale) {
+        hidePrompt();
+        if (wm == null) return;
+        prompt = new Overlays.Prompt(this, s, stale, new Overlays.Answer() {
+            @Override
+            public void on(boolean yes) {
+                core.answer(s.id, stale, yes);
+                hidePrompt();
+            }
+        });
+        promptLp = params();
+        promptLp.x = anchorX();
+        promptLp.y = anchorY() + U.u(118);
+        applyDim(prompt.root);
+        try {
+            wm.addView(prompt.root, promptLp);
+            promptStart = SystemClock.uptimeMillis();
+            handler.post(promptTick);
+        } catch (Throwable t) {
+            prompt = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- settings changed
+
+    /** Rebuilds the windows after the shape or size changed in the settings. */
+    void rebuild() {
+        remove(bubble == null ? null : bubble.root);
+        remove(sign == null ? null : sign.root);
+        bubble = null;
+        sign = null;
+        bubbleShown = false;
+        signShown = false;
+        refresh();
+    }
+
+    /** Shows the bubble with an example camera for a few seconds (from the settings). */
+    void preview() {
+        previewUntil = SystemClock.uptimeMillis() + 6000;
+        rebuild();
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                refresh();
+            }
+        }, 6100);
+    }
+
+    private static Engine.Live example() {
+        Engine.Live f = new Engine.Live();
+        f.hasFix = true;
+        f.time = System.currentTimeMillis();
+        f.kmh = 126;
+        f.limit = 120;
+        f.road = "الدائري الشمالي";
+        Site s = new Site();
+        s.id = "1043";
+        s.type = Site.SPEED;
+        s.status = Site.CONFIRMED;
+        s.road = 120;
+        Engine.Alert a = new Engine.Alert();
+        a.site = s;
+        a.dist = 450;
+        a.total = 1000;
+        a.road = 120;
+        a.detect = 132;
+        a.level = Engine.WARN;
+        f.alert = a;
+        return f;
+    }
+
+    // ---------------------------------------------------------------- deciding what shows
+
+    private void refresh() {
+        if (wm == null || core == null) return;
+        if (SystemClock.uptimeMillis() < previewUntil) {
+            Engine.Live f = example();
+            ensureBubble();
+            if (bubble != null) {
+                bubble.set(f, f.alert, false);
+                if (!bubbleShown) bubbleShown = add(bubble.root, bubbleLp);
+            }
+            if (signShown) {
+                remove(sign.root);
+                signShown = false;
+            }
+            return;
+        }
+        Engine.Live l = core.live();
+        boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
+        boolean hidden = inApp || (CARHOME.equals(fgPkg) && carHomeCard);
+        boolean showBubble = !hidden && fresh && l.alert != null;
+        boolean onHome = fgPkg.equals(homePkg) || CARHOME.equals(fgPkg);
+        boolean showSign = !hidden && !showBubble && fresh && Prefs.signOn(this)
+                && (Prefs.signScope(this) == Prefs.SCOPE_ALL || onHome);
+
+        if (showBubble) {
+            ensureBubble();
+            if (bubble != null) {
+                boolean quiet = Prefs.maybeMode(this) == Prefs.MAYBE_QUIET;
+                bubble.set(l, l.alert, quiet);
+                if (!bubbleShown) bubbleShown = add(bubble.root, bubbleLp);
+            }
+        } else if (bubbleShown) {
+            remove(bubble.root);
+            bubbleShown = false;
+        }
+
+        if (showSign) {
+            ensureSign();
+            if (sign != null) {
+                sign.set(l);
+                if (!signShown) signShown = add(sign.root, signLp);
+            }
+        } else if (signShown) {
+            remove(sign.root);
+            signShown = false;
+        }
+    }
+
+    private void ensureBubble() {
+        int shape = Prefs.shape(this);
+        float scale = Prefs.scale(this);
+        if (bubble != null && shape == bubbleShape && scale == bubbleScale) return;
+        if (bubbleShown) remove(bubble.root);
+        bubbleShown = false;
+        bubbleShape = shape;
+        bubbleScale = scale;
+        bubble = Overlays.Bubble.create(this, shape, scale);
+        bubbleLp = params();
+        bubbleLp.x = anchorX();
+        bubbleLp.y = anchorY();
+        draggable(bubble.root, bubbleLp, true);
+        applyDim(bubble.root);
+    }
+
+    private void ensureSign() {
+        float scale = Prefs.scale(this);
+        if (sign != null && scale == signScale) return;
+        if (signShown) remove(sign.root);
+        signShown = false;
+        signScale = scale;
+        sign = new Overlays.SignPill(this, scale);
+        signLp = params();
+        signLp.x = anchorX();
+        signLp.y = anchorY();
+        draggable(sign.root, signLp, false);
+        applyDim(sign.root);
+    }
+
+    // ---------------------------------------------------------------- windows
+
+    private WindowManager.LayoutParams params() {
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        return p;
+    }
+
+    private int anchorX() {
+        int x = Prefs.anchorX(this);
+        return x < 0 ? U.u(26) : x;
+    }
+
+    private int anchorY() {
+        int y = Prefs.anchorY(this);
+        return y < 0 ? U.u(26) : y;
+    }
+
+    /** Drag to move (the bubble, the sign and the question move together); a tap on the bubble mutes it. */
+    private void draggable(final View v, final WindowManager.LayoutParams lp, final boolean isBubble) {
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float downX;
+            float downY;
+            int startX;
+            int startY;
+            boolean dragging;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        startX = lp.x;
+                        startY = lp.y;
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - downX;
+                        float dy = e.getRawY() - downY;
+                        if (!dragging && Math.hypot(dx, dy) > slop) dragging = true;
+                        if (dragging) {
+                            Point real = new Point();
+                            wm.getDefaultDisplay().getRealSize(real);
+                            lp.x = Math.max(0, Math.min(real.x - view.getWidth(), startX + Math.round(dx)));
+                            lp.y = Math.max(0, Math.min(real.y - view.getHeight(), startY + Math.round(dy)));
+                            try {
+                                wm.updateViewLayout(view, lp);
+                            } catch (Throwable ignored) {
+                                // window gone
+                            }
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        if (dragging) {
+                            Prefs.setAnchor(CamService.this, lp.x, lp.y);
+                            if (bubbleLp != null && bubbleLp != lp) {
+                                bubbleLp.x = lp.x;
+                                bubbleLp.y = lp.y;
+                            }
+                            if (signLp != null && signLp != lp) {
+                                signLp.x = lp.x;
+                                signLp.y = lp.y;
+                            }
+                        } else if (isBubble) {
+                            core.muteCurrent();
+                        }
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private boolean add(View v, WindowManager.LayoutParams lp) {
+        try {
+            wm.addView(v, lp);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void remove(View v) {
+        if (v == null || wm == null) return;
+        try {
+            wm.removeViewImmediate(v);
+        } catch (Throwable ignored) {
+            // not attached
+        }
+    }
+
+    private void hidePrompt() {
+        handler.removeCallbacks(promptTick);
+        if (prompt != null) remove(prompt.root);
+        prompt = null;
+    }
+
+    // ---------------------------------------------------------------- night dimming from the launcher
+
+    private void readDim() {
+        float d = 0f;
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(DIM_URI, null, null, null, null);
+            if (c != null && c.moveToFirst()) d = (float) c.getDouble(0);
+        } catch (Throwable ignored) {
+            d = 0f;
+        } finally {
+            if (c != null) c.close();
+        }
+        dim = Math.max(0f, Math.min(0.95f, d));
+        if (bubble != null) applyDim(bubble.root);
+        if (sign != null) applyDim(sign.root);
+        if (prompt != null) applyDim(prompt.root);
+    }
+
+    /** Darkens our windows as much as the launcher dims the rest of the screen. */
+    private void applyDim(View v) {
+        if (v == null) return;
+        v.setForeground(dim > 0.01f ? new ColorDrawable(Color.argb(Math.round(dim * 255f), 0, 0, 0)) : null);
+    }
+
+    // ---------------------------------------------------------------- launcher info
+
+    private String defaultHome() {
+        try {
+            ResolveInfo ri = getPackageManager().resolveActivity(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0);
+            if (ri != null && ri.activityInfo != null) return ri.activityInfo.packageName;
+        } catch (Throwable ignored) {
+            // unknown
+        }
+        return "";
+    }
+
+    /** The launcher shows its own camera card from version 2. */
+    private boolean carHomeHasCard() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(CARHOME, 0);
+            return pi.versionCode >= 2;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+}
