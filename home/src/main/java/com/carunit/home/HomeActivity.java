@@ -236,6 +236,9 @@ public class HomeActivity extends Activity {
         root.setPadding(U.u(37), U.u(22), U.u(37), U.u(28));
 
         LinearLayout mainCol = U.col(this);
+        // Set the direction before the start padding: a view not yet in the window would put a
+        // relative padding on the left and keep it there.
+        mainCol.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         mainCol.setPaddingRelative(U.u(27), 0, 0, 0);
 
         LinearLayout top = U.row(this);

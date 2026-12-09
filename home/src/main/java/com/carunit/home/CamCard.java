@@ -54,11 +54,14 @@ final class CamCard {
 
     CamCard(Context c) {
         root = U.row(c);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setVisibility(View.GONE);
 
         // Far: nearest camera on the right, the road's limit and your speed on the left.
         idle = U.row(c);
         idle.setGravity(Gravity.CENTER_VERTICAL);
+        // The sign sits in the rounded end with the same 9 units all round.
+        idle.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         idle.setPaddingRelative(U.u(20), 0, U.u(9), 0);
         idle.setMinimumHeight(U.u(69));
         idleNext = U.row(c);
@@ -96,7 +99,9 @@ final class CamCard {
         // Near: the countdown with a filling bar.
         near = U.row(c);
         near.setGravity(Gravity.CENTER_VERTICAL);
-        near.setPaddingRelative(U.u(20), U.u(11), U.u(12), U.u(11));
+        near.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        near.setPaddingRelative(U.u(20), U.u(11), U.u(11), U.u(11));
+        near.setMinimumHeight(U.u(78));
         near.addView(new IconView(c, IconView.CAM, U.ACCENT), U.lp(U.u(23), U.u(23)));
         LinearLayout dc = U.col(c);
         LinearLayout dr = U.row(c);
@@ -176,7 +181,7 @@ final class CamCard {
             nearSign.set(road > 0 ? road : limit);
             near.setVisibility(View.VISIBLE);
             idle.setVisibility(View.GONE);
-            root.setBackground(edge(belt || maybe ? 0xFF2A2A2A : level == 2 ? BAD : level == 1 ? WARN : 0xFF2A2A2A, 30));
+            root.setBackground(edge(belt || maybe ? 0xFF2A2A2A : level == 2 ? BAD : level == 1 ? WARN : 0xFF2A2A2A, 60));
             root.setVisibility(View.VISIBLE);
             return true;
         }
@@ -200,7 +205,7 @@ final class CamCard {
         idleSign.set(limit);
         idle.setVisibility(View.VISIBLE);
         near.setVisibility(View.GONE);
-        root.setBackground(edge(over ? WARN : EDGE, 34.5f));
+        root.setBackground(edge(over ? WARN : EDGE, 60));
         root.setVisibility(View.VISIBLE);
         return true;
     }
