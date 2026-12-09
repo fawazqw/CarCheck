@@ -16,6 +16,12 @@ final class Store {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
+    /** The zone and a recent time the clock showed (so a restart can tell when they are not set yet). */
+    static String lastZone(Context c) { return sp(c).getString("lastZone", null); }
+    static void setLastZone(Context c, String v) { sp(c).edit().putString("lastZone", v).apply(); }
+    static long lastGoodTime(Context c) { return sp(c).getLong("lastGoodTime", 0L); }
+    static void setLastGoodTime(Context c, long v) { sp(c).edit().putLong("lastGoodTime", v).apply(); }
+
     static int level(Context c) { return sp(c).getInt("level", 100); }
     static void setLevel(Context c, int v) { sp(c).edit().putInt("level", v).apply(); }
 

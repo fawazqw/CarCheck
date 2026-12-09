@@ -81,10 +81,19 @@ public class HomeActivity extends Activity {
         }
     };
 
+    private String formatZone;
+    private boolean timeSet;
+    private final Runnable clockRecheck = new Runnable() {
+        @Override
+        public void run() {
+            updateClock();
+        }
+    };
+
     private final BroadcastReceiver clockReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction())) makeFormats();
+            if (Intent.ACTION_TIME_CHANGED.equals(i.getAction())) timeSet = true;
             updateClock();
         }
     };
@@ -124,7 +133,6 @@ public class HomeActivity extends Activity {
         w.setStatusBarColor(U.BG);
         w.setNavigationBarColor(U.BG);
         w.getDecorView().setBackgroundColor(U.BG);
-        makeFormats();
         setContentView(build());
         msm = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
         listenerCn = new ComponentName(this, MediaListener.class);
@@ -182,6 +190,7 @@ public class HomeActivity extends Activity {
             camReceiverOn = false;
         }
         main.removeCallbacks(camStale);
+        main.removeCallbacks(clockRecheck);
         super.onStop();
     }
 
@@ -367,20 +376,39 @@ public class HomeActivity extends Activity {
 
     // ---------------------------------------------------------------- clock
 
-    private void makeFormats() {
+    private void makeFormats(String zone) {
         ULocale g = new ULocale("ar_SA@calendar=gregorian;numbers=latn");
         ULocale h = new ULocale("ar_SA@calendar=islamic-umalqura;numbers=latn");
+        android.icu.util.TimeZone tz = android.icu.util.TimeZone.getTimeZone(zone);
         fTime = new SimpleDateFormat("h:mm", g);
         fPeriod = new SimpleDateFormat("a", g);
         fWeekday = new SimpleDateFormat("EEEE", g);
         fGreg = new SimpleDateFormat("d MMMM y", g);
         fHijri = new SimpleDateFormat("d MMMM y", h);
+        for (SimpleDateFormat f : new SimpleDateFormat[]{fTime, fPeriod, fWeekday, fGreg, fHijri}) f.setTimeZone(tz);
+        formatZone = zone;
     }
 
     private void updateClock() {
         if (time == null) return;
-        Date now = new Date();
+        main.removeCallbacks(clockRecheck);
+        long ms = System.currentTimeMillis();
+        if (Clock.unsure(this, ms, timeSet)) {
+            // Just started and the unit has not set its clock yet: no wrong time on screen.
+            time.setText("--:--");
+            time.setTextColor(U.TEXT3);
+            period.setText("");
+            weekday.setText("يضبط الوقت...");
+            greg.setText("");
+            hijri.setText("");
+            main.postDelayed(clockRecheck, 5000);
+            return;
+        }
+        time.setTextColor(U.TEXT);
+        Date now = new Date(ms);
         try {
+            String zone = Clock.zone(this);
+            if (!zone.equals(formatZone)) makeFormats(zone);
             time.setText(fTime.format(now));
             period.setText(fPeriod.format(now));
             weekday.setText(fWeekday.format(now));
@@ -389,6 +417,9 @@ public class HomeActivity extends Activity {
         } catch (Throwable t) {
             time.setText(android.text.format.DateFormat.format("h:mm", now));
         }
+        Clock.shown(this, ms);
+        // While the unit may still be settling its zone, look again soon rather than in a minute.
+        if (android.os.SystemClock.elapsedRealtime() < 4 * 60_000L) main.postDelayed(clockRecheck, 10_000);
     }
 
     // ---------------------------------------------------------------- music
