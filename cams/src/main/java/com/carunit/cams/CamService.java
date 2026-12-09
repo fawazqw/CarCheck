@@ -214,11 +214,10 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         promptLp.x = anchorX();
         promptLp.y = anchorY() + U.u(118);
         applyDim(prompt.root);
-        try {
-            wm.addView(prompt.root, promptLp);
+        if (add(prompt.root, promptLp)) {
             promptStart = SystemClock.uptimeMillis();
             handler.post(promptTick);
-        } catch (Throwable t) {
+        } else {
             prompt = null;
         }
     }
@@ -329,6 +328,10 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         bubbleShape = shape;
         bubbleScale = scale;
         bubble = Overlays.Bubble.create(this, shape, scale);
+        // The tall shape at the large size can be taller than the screen: shrink it to fit.
+        int room = screen().y - U.u(12);
+        int h = measure(bubble.root).y;
+        if (h > room && room > 0) bubble = Overlays.Bubble.create(this, shape, scale * room / (float) h);
         bubbleLp = params();
         bubbleLp.x = anchorX();
         bubbleLp.y = anchorY();
@@ -433,11 +436,32 @@ public class CamService extends AccessibilityService implements Core.Watcher {
 
     private boolean add(View v, WindowManager.LayoutParams lp) {
         try {
+            // Keep the whole window on screen, wherever it was dragged before (or by another shape).
+            Point real = screen();
+            Point size = measure(v);
+            lp.x = Math.max(0, Math.min(lp.x, real.x - size.x));
+            lp.y = Math.max(0, Math.min(lp.y, real.y - size.y));
             wm.addView(v, lp);
             return true;
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    private Point screen() {
+        Point real = new Point();
+        try {
+            wm.getDefaultDisplay().getRealSize(real);
+        } catch (Throwable t) {
+            real.set(1920, 720);
+        }
+        return real;
+    }
+
+    private static Point measure(View v) {
+        int spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        v.measure(spec, spec);
+        return new Point(v.getMeasuredWidth(), v.getMeasuredHeight());
     }
 
     private void remove(View v) {

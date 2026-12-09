@@ -125,6 +125,8 @@ geo 28.151079 40.847055
 tap "الإعدادات"
 tap "شريط" && sleep 1 && shot preview-bar
 tap "لوحة" && sleep 1 && shot preview-sign
+tap "كبير" && sleep 1 && shot preview-sign-large
+tap "وسط"
 tap "حلقة" && sleep 1 && shot preview-ring
 back
 
