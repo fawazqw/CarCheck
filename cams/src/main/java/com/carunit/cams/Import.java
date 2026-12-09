@@ -68,17 +68,19 @@ final class Import {
     /** Call from onActivityResult. */
     static boolean onResult(Activity a, int req, int res, Intent data) {
         if (req != REQ_PICK) return false;
-        if (res == Activity.RESULT_OK && data != null && data.getData() != null) {
-            final Uri uri = data.getData();
-            final ContentResolver cr = a.getContentResolver();
-            run(a, new Source() {
-                @Override
-                public InputStream open() throws Exception {
-                    return cr.openInputStream(uri);
-                }
-            });
-        }
+        if (res == Activity.RESULT_OK && data != null && data.getData() != null) fromUri(a, data.getData());
         return true;
+    }
+
+    /** Reads a sites file the system handed over (the file picker, or "open with"). */
+    static void fromUri(Activity a, final Uri uri) {
+        final ContentResolver cr = a.getContentResolver();
+        run(a, new Source() {
+            @Override
+            public InputStream open() throws Exception {
+                return cr.openInputStream(uri);
+            }
+        });
     }
 
     /** Call from onRequestPermissionsResult. */

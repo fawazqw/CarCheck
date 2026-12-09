@@ -107,7 +107,9 @@ final class Engine {
               long now, Sites sites, Roads roads, Config cfg, Out out) {
         double moved = haveLast ? Geo.dist(lastLat, lastLng, lat, lng) : 0;
         double dt = haveLast ? Math.max(0.001, (now - lastTime) / 1000.0) : 0;
-        float spd = hasSpeed ? speedMs : (haveLast && dt < 10 ? (float) (moved / dt) : 0f);
+        // Some receivers report a speed of 0 while the car is clearly moving: trust the distance then.
+        float calc = haveLast && dt < 10 ? (float) (moved / dt) : 0f;
+        float spd = hasSpeed && (speedMs > 0.5f || calc < 2f) ? speedMs : calc;
         float kmh = spd * 3.6f;
         if (hasBearing && spd > 2.5f) {
             heading = bearing;

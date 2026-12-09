@@ -53,6 +53,57 @@ jobs:
           cp home/build/outputs/apk/release/home-release.apk CarHome.apk
           cp cams/build/outputs/apk/release/cams-release.apk CarCams.apk
           ls -la *.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: |
+            CarHome.apk
+            CarCheck.apk
+            CarCams.apk
+
+  # Runs the launcher and the cameras app on an Android 10 emulator before anything is released.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Image tools
+        continue-on-error: true
+        run: sudo apt-get install -y -qq python3-pil > /dev/null
+      - name: Run the apps on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1920x720
+          disable-animations: true
+          script: bash tools/smoke/smoke.sh
+      - name: Results in the log
+        if: always()
+        run: python3 tools/smoke/pack.py smoke-out || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: smoke-out
+
+  release:
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:

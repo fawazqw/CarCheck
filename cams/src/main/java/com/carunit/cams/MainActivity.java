@@ -52,6 +52,28 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         super.onCreate(state);
         core = Core.get(this);
         setContentView(build());
+        if (state == null) openShared(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openShared(intent);
+    }
+
+    /** A sites file opened with this app from a file manager, an email or a chat. */
+    private void openShared(Intent i) {
+        if (i == null) return;
+        Uri uri = null;
+        if (Intent.ACTION_VIEW.equals(i.getAction())) {
+            uri = i.getData();
+        } else if (Intent.ACTION_SEND.equals(i.getAction())) {
+            Object o = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (o instanceof Uri) uri = (Uri) o;
+        }
+        if (uri == null) return;
+        setIntent(new Intent(this, MainActivity.class));
+        Import.fromUri(this, uri);
     }
 
     @Override
@@ -64,7 +86,10 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         refreshSites();
         Engine.Live l = core.live();
         if (l.hasFix) onLive(l);
-        if (!Prefs.setupShown(this)) {
+        String crash = App.takeCrash(this);
+        if (crash != null) {
+            Screen.message(this, "صار خطأ في التطبيق", "صوّر هذي الرسالة وأرسلها عشان ينصلح:\n\n" + crash);
+        } else if (!Prefs.setupShown(this)) {
             Prefs.setSetupShown(this);
             startActivity(new Intent(this, SetupActivity.class));
         }
@@ -222,7 +247,6 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
             chipRow.addView(chip, U.m(new LinearLayout.LayoutParams(0, U.u(37), 1f), i > 0 ? 5 : 0, 0, 0, 0));
         }
         p.addView(chipRow, U.m(U.matchWrap(), 0, 12, 0, 0));
-        paintChips();
 
         LinearLayout sr = U.row(this);
         search = new EditText(this);
@@ -261,6 +285,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         });
         sr.addView(confirmedBtn, U.m(new LinearLayout.LayoutParams(U.u(113), U.u(43)), 8, 0, 0, 0));
         p.addView(sr, U.m(U.matchWrap(), 0, 12, 0, 0));
+        paintChips();
 
         ListView list = new ListView(this);
         list.setDivider(null);
@@ -281,11 +306,13 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
 
     private void paintChips() {
         for (int i = 0; i < 4; i++) {
+            if (chips[i] == null) continue;
             boolean on = filter == i - 1;
             View chip = (View) chips[i].getParent();
-            chip.setBackground(U.box(on ? 0xFF161616 : 0xFF0C0C0C, on ? U.ACCENT : 0xFF232323, 18.5f));
+            if (chip != null) chip.setBackground(U.box(on ? 0xFF161616 : 0xFF0C0C0C, on ? U.ACCENT : 0xFF232323, 18.5f));
             chips[i].setTextColor(on ? U.TEXT : U.TEXT2);
         }
+        if (confirmedBtn == null) return;
         confirmedBtn.setBackground(U.box(confirmedOnly ? 0xFF161616 : 0xFF0C0C0C, confirmedOnly ? U.ACCENT : 0xFF232323, 15));
         confirmedBtn.setTextColor(confirmedOnly ? U.TEXT : U.TEXT2);
     }

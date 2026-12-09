@@ -54,6 +54,12 @@ public class SetupActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
         Import.onPermission(this, req);
+        if (req == REQ_BG && !has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+            // The system no longer asks: the choice is in the app's settings.
+            Screen.toast(this, "من «الأذونات» ← «الموقع» اختر «السماح طوال الوقت»");
+            open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+        }
         refresh();
         Tracker.start(this);
     }
@@ -86,10 +92,6 @@ public class SetupActivity extends Activity {
                                 return;
                             }
                             requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG);
-                            if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return;
-                            if (!has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
-                                open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
-                            }
                         }
                     }, false), lp());
         }

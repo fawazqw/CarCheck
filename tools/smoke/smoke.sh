@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Runs on the CI emulator (Android 10, 1920x720 like the head unit). Installs the launcher and
+# the cameras app, opens every screen like a first-time user (no permissions yet), imports a
+# sites file, then drives a test route on the Hail–Jouf highway past four test sites while
+# taking screenshots. Fails when either app crashed.
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+OUT="${SMOKE_OUT:-$PWD/smoke-out}"
+HOME_APK="${HOME_APK:-$PWD/CarHome.apk}"
+CAMS_APK="${CAMS_APK:-$PWD/CarCams.apk}"
+PKG=com.carunit.cams
+mkdir -p "$OUT"
+n=0
+
+step() { echo; echo "=== $*"; }
+shot() {
+    n=$((n + 1))
+    local f
+    f=$(printf '%s/%02d-%s.png' "$OUT" "$n" "$1")
+    adb exec-out screencap -p > "$f" 2>/dev/null
+    echo "shot $(basename "$f")"
+}
+dump() {
+    local i
+    for i in 1 2 3; do
+        if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
+            adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2> /dev/null && return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+tap() {
+    dump || { echo "no UI dump"; return 1; }
+    local xy
+    if ! xy=$(python3 "$DIR/find.py" "$OUT/ui.xml" "$1" "${2:-exact}"); then
+        echo "NOT ON SCREEN: $1"
+        cp "$OUT/ui.xml" "$OUT/missing-$n.xml"
+        return 1
+    fi
+    echo "tap «$1» at $xy"
+    adb shell input tap $xy
+    sleep 2
+}
+alive() {
+    if adb shell pidof $PKG > /dev/null 2>&1; then echo "process: running"; else echo "PROCESS NOT RUNNING"; fi
+}
+crashed() {
+    adb logcat -d -b crash 2> /dev/null | grep -c "Process: com.carunit"
+}
+back() { adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
+
+GEO_FULL=1
+geo() { # lat lng; 68 knots is 126 km/h
+    if [ "$GEO_FULL" = 1 ]; then
+        local r
+        r=$(adb emu geo fix "$2" "$1" 700 10 68 2>&1)
+        if echo "$r" | grep -q KO; then
+            GEO_FULL=0
+            echo "geo fix with speed not supported ($r), sending position only"
+            adb emu geo fix "$2" "$1" > /dev/null 2>&1
+        fi
+    else
+        adb emu geo fix "$2" "$1" > /dev/null 2>&1
+    fi
+}
+
+step "Device"
+adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
+adb shell wm size
+adb shell wm density 240
+size=$(adb shell wm size | tr -d '\r' | awk '/Physical/{print $3}')
+if [ "$size" != "1920x720" ]; then adb shell wm size 1920x720; fi
+adb shell settings put system screen_off_timeout 1800000
+adb shell svc power stayon true
+adb shell input keyevent KEYCODE_WAKEUP
+adb logcat -c; adb logcat -b crash -c
+
+step "Install"
+adb install -r "$HOME_APK"
+adb install -r "$CAMS_APK"
+adb shell dumpsys package $PKG | grep -E "versionCode|versionName" | head -2
+
+step "First start, no permissions (what crashed on the unit)"
+adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+sleep 7
+shot first-start
+alive
+back
+shot main-empty
+alive
+
+step "Settings and drive screens without GPS"
+tap "الإعدادات" && shot settings && back
+tap "وضع القيادة" && shot drive-no-gps && { tap "خروج" || back; }
+tap "إضافة يدوي" && shot add-site && { tap "إلغاء" || back; }
+alive
+
+step "Import a sites file with 'open with'"
+adb shell pm grant $PKG android.permission.READ_EXTERNAL_STORAGE
+adb push "$DIR/sites.xlsx" /sdcard/Download/sites.xlsx > /dev/null
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/sites.xlsx \
+    -t application/vnd.openxmlformats-officedocument.spreadsheetml.sheet -n $PKG/.MainActivity > /dev/null
+sleep 5
+shot import-summary
+tap "تمام" || back
+shot main-with-sites
+tap "موقع 501" && shot site-callout
+tap "حزام وجوال" && shot filter-belt
+tap "الكل"
+alive
+
+step "Location and the alerts service"
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION; do
+    adb shell pm grant $PKG android.permission.$p
+done
+adb shell settings put secure enabled_accessibility_services $PKG/$PKG.CamService
+adb shell settings put secure accessibility_enabled 1
+sleep 4
+adb shell dumpsys accessibility | grep -i -m 3 "carunit" || echo "service not listed"
+alive
+
+step "Bubble shapes from the settings"
+geo 28.151079 40.847055
+tap "الإعدادات"
+tap "شريط" && sleep 1 && shot preview-bar
+tap "لوحة" && sleep 1 && shot preview-sign
+tap "حلقة" && sleep 1 && shot preview-ring
+back
+
+step "Launcher with the camera card"
+adb shell cmd package set-home-activity com.carunit.home/.HomeActivity
+adb shell input keyevent KEYCODE_HOME
+sleep 4
+back
+sleep 2
+shot launcher
+
+step "Drive the test route"
+mapfile -t ROUTE < "$DIR/route.txt"
+for i in "${!ROUTE[@]}"; do
+    start=$(date +%s%N)
+    read -r lat lng <<< "${ROUTE[$i]}"
+    geo "$lat" "$lng"
+    case $i in
+        8) shot launcher-card-far ;;
+        24) shot launcher-card-near ;;
+        38) shot launcher-card-close ;;
+        44) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
+        50) shot sign-over-other-app ;;
+        61) shot belt-bubble ;;
+        75) shot maybe-bubble ;;
+        84) adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1 ;;
+        88) shot drive-screen ;;
+        91) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
+        97) shot asked-after-passing ;;
+        100) shot asked-after-passing-2 ;;
+    esac
+    took=$(( ($(date +%s%N) - start) / 1000000 ))
+    if [ "$took" -lt 1000 ]; then sleep "$(awk "BEGIN{print (1000-$took)/1000}")"; fi
+done
+alive
+sleep 2
+adb shell am start -n $PKG/.MainActivity > /dev/null 2>&1
+sleep 3
+shot main-after-drive
+alive
+
+step "Logs"
+adb logcat -d -b crash > "$OUT/crash.txt" 2> /dev/null
+adb logcat -d -v threadtime 2> /dev/null | grep -E "carunit|AndroidRuntime|ActivityManager: (ANR|Process com.carunit)|FATAL" | tail -400 > "$OUT/logcat.txt"
+adb shell dumpsys window windows 2> /dev/null | grep -E "Window #|carunit" | grep -B1 carunit | head -40 > "$OUT/windows.txt"
+rm -f "$OUT/ui.xml"
+c=$(crashed)
+a=$(grep -c "ANR in com.carunit" "$OUT/logcat.txt")
+echo "crashes: $c, not responding: $a"
+if [ "$c" != "0" ] || [ "$a" != "0" ]; then
+    cat "$OUT/crash.txt"
+    exit 1
+fi
+echo "SMOKE OK"
