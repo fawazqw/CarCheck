@@ -16,6 +16,14 @@ final class Store {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
+    /** The clock face (ClockView.CLASSIC … DIGITAL), its seconds hand, and the weather line. */
+    static int clockStyle(Context c) { return sp(c).getInt("clockStyle", ClockView.CLASSIC); }
+    static void setClockStyle(Context c, int v) { sp(c).edit().putInt("clockStyle", v).apply(); }
+    static boolean clockSeconds(Context c) { return sp(c).getBoolean("clockSeconds", true); }
+    static void setClockSeconds(Context c, boolean v) { sp(c).edit().putBoolean("clockSeconds", v).apply(); }
+    static boolean weatherOn(Context c) { return sp(c).getBoolean("weatherOn", true); }
+    static void setWeatherOn(Context c, boolean v) { sp(c).edit().putBoolean("weatherOn", v).apply(); }
+
     /** The zone and a recent time the clock showed (so a restart can tell when they are not set yet). */
     static String lastZone(Context c) { return sp(c).getString("lastZone", null); }
     static void setLastZone(Context c, String v) { sp(c).edit().putString("lastZone", v).apply(); }

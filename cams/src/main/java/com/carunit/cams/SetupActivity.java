@@ -66,9 +66,11 @@ public class SetupActivity extends Activity {
 
     private void refresh() {
         steps.removeAllViews();
+        String why = Prefs.overlayError(this);
         steps.addView(step("خدمة التنبيهات",
-                "من «إمكانية الوصول» فعّل «الكاميرات: التنبيهات». هي اللي ترسم الفقاعة ولوحة السرعة فوق قوقل ماب وأي تطبيق، وتعرف بس اسم التطبيق اللي قدامك.",
-                serviceOn(), "تفعيل", new Runnable() {
+                "من «إمكانية الوصول» فعّل «الكاميرات: التنبيهات». هي اللي ترسم الفقاعة ولوحة السرعة فوق قوقل ماب وأي تطبيق، وتعرف بس اسم التطبيق اللي قدامك."
+                        + (why != null ? "\nآخر مرة ما قدرت تعرض النافذة: " + why : ""),
+                serviceOn() && why == null, "تفعيل", new Runnable() {
                     @Override
                     public void run() {
                         open(Settings.ACTION_ACCESSIBILITY_SETTINGS, null);

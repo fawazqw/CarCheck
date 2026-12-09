@@ -15,6 +15,9 @@ final class Prefs {
 
     static final int SCOPE_ALL = 0;
     static final int SCOPE_HOME = 1;
+    /** How an approaching camera shows over other apps: the big bubble, or inside the speed sign. */
+    static final int ALERT_BUBBLE = 0;
+    static final int ALERT_SIGN = 1;
 
     private static final int[] DEFAULT_DIST = {1000, 300, 300};
 
@@ -89,4 +92,23 @@ final class Prefs {
 
     static String roadsStamp(Context c) { return sp(c).getString("roads", ""); }
     static void setRoadsStamp(Context c, String v) { sp(c).edit().putString("roads", v).apply(); }
+
+    static int alertStyle(Context c) {
+        return sp(c).getInt("alertStyle", ALERT_BUBBLE);
+    }
+
+    static void setAlertStyle(Context c, int v) {
+        sp(c).edit().putInt("alertStyle", v).apply();
+    }
+
+    /** The last time a window could not be shown over other apps, and why (for the setup screen). */
+    static void setOverlayError(Context c, String why) {
+        sp(c).edit().putString("overlayError", why).putLong("overlayErrorAt", System.currentTimeMillis()).apply();
+    }
+
+    static String overlayError(Context c) {
+        long at = sp(c).getLong("overlayErrorAt", 0L);
+        if (System.currentTimeMillis() - at > 24 * 3600_000L) return null;
+        return sp(c).getString("overlayError", null);
+    }
 }

@@ -446,6 +446,12 @@ final class Overlays {
         private final TextView speed;
         private final TextView road;
         private final Widgets.LimitSign sign;
+        private final LinearLayout cam;
+        private final Ico camIcon;
+        private final TextView camDist;
+        private final TextView camUnit;
+        private final TextView camLabel;
+        private final View camLine;
         private int edge = -1;
 
         SignPill(Context c, float scale) {
@@ -456,6 +462,36 @@ final class Overlays {
             root.setPaddingRelative(z.u(23), z.u(11), z.u(11), z.u(11));
             root.setClickable(true);
             root.setContentDescription("حد السرعة");
+
+            // The countdown, shown here instead of the bubble when the settings ask for the sign only.
+            cam = U.row(c);
+            cam.setGravity(Gravity.CENTER_VERTICAL);
+            camIcon = new Ico(c, Ico.CAM, U.ACCENT);
+            cam.addView(camIcon, U.lp(z.u(26), z.u(26)));
+            LinearLayout cc = U.col(c);
+            LinearLayout cr = U.row(c);
+            cr.setBaselineAligned(true);
+            camDist = z.text(c, "", 36, U.TEXT, U.W_MEDIUM);
+            cr.addView(camDist, U.wrap());
+            camUnit = z.text(c, "", 15, U.TEXT2, U.W_REGULAR);
+            LinearLayout.LayoutParams up = U.wrap();
+            up.setMarginStart(z.u(4));
+            cr.addView(camUnit, up);
+            cc.addView(cr, U.wrap());
+            camLabel = z.text(c, "", 12.5f, U.TEXT3, U.W_REGULAR);
+            cc.addView(camLabel, U.wrap());
+            LinearLayout.LayoutParams ccp = U.wrap();
+            ccp.setMarginStart(z.u(10));
+            cam.addView(cc, ccp);
+            root.addView(cam, U.wrap());
+            camLine = new View(c);
+            camLine.setBackgroundColor(0xFF2A2A2A);
+            LinearLayout.LayoutParams lp = U.lp(Math.max(1, z.u(1)), z.u(46));
+            lp.setMarginStart(z.u(16));
+            lp.setMarginEnd(z.u(16));
+            root.addView(camLine, lp);
+            cam.setVisibility(View.GONE);
+            camLine.setVisibility(View.GONE);
 
             LinearLayout col = U.col(c);
             col.setMinimumWidth(z.u(133));
@@ -480,13 +516,32 @@ final class Overlays {
             paintEdge(EDGE);
         }
 
-        void set(Engine.Live l) {
+        /** {@code a}: the camera ahead to count down to inside the sign, or null. */
+        void set(Engine.Live l, Engine.Alert a) {
             setText(speed, String.valueOf(Math.round(l.kmh)));
             boolean unknown = l.limit <= 0;
             speed.setTextColor(unknown ? U.TEXT : l.over ? U.WARN : U.GOOD);
             setText(road, l.road == null || l.road.isEmpty() ? "طريق بدون اسم" : l.road);
-            sign.set(l.limit);
-            paintEdge(l.over ? U.WARN : EDGE);
+            if (a != null) {
+                boolean belt = a.site.type == Site.BELT;
+                camIcon.set(Ico.forType(a.site.type), a.maybe ? 0xFF9A9A9A : U.typeColor(a.site.type));
+                setText(camDist, distNumber(a.dist));
+                setText(camUnit, distUnit(a.dist));
+                setText(camLabel, belt ? "حزام وجوال" : a.site.type == Site.SIGNAL ? "إشارة · الرصد " + a.detect
+                        : (a.maybe ? "محتمل" : "الرصد " + (a.detect > 0 ? a.detect : "—")));
+                cam.setVisibility(View.VISIBLE);
+                camLine.setVisibility(View.VISIBLE);
+                // The sign shows the limit at the camera.
+                sign.set(a.road > 0 ? a.road : l.limit);
+                paintEdge(belt || a.maybe ? EDGE : edgeColor(a.level));
+                root.setContentDescription("كاميرا بعد " + distText(a.dist));
+            } else {
+                cam.setVisibility(View.GONE);
+                camLine.setVisibility(View.GONE);
+                sign.set(l.limit);
+                paintEdge(l.over ? U.WARN : EDGE);
+                root.setContentDescription("حد السرعة");
+            }
         }
 
         private void paintEdge(int color) {

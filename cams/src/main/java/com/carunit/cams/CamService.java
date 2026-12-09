@@ -290,10 +290,13 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         Engine.Live l = core.live();
         boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
         boolean hidden = inApp || App.inFront() || (CARHOME.equals(fgPkg) && carHomeCard);
-        boolean showBubble = !hidden && fresh && l.alert != null;
+        // "Speed sign only": no bubble; the sign carries the countdown instead.
+        boolean inSign = Prefs.alertStyle(this) == Prefs.ALERT_SIGN;
+        boolean alert = fresh && l.alert != null;
+        boolean showBubble = !hidden && alert && !inSign;
         boolean onHome = fgPkg.equals(homePkg) || CARHOME.equals(fgPkg);
-        boolean showSign = !hidden && !showBubble && fresh && Prefs.signOn(this)
-                && (Prefs.signScope(this) == Prefs.SCOPE_ALL || onHome);
+        boolean showSign = !hidden && !showBubble && fresh
+                && ((inSign && alert) || (Prefs.signOn(this) && (Prefs.signScope(this) == Prefs.SCOPE_ALL || onHome)));
 
         if (showBubble) {
             ensureBubble();
@@ -310,7 +313,7 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         if (showSign) {
             ensureSign();
             if (sign != null) {
-                sign.set(l);
+                sign.set(l, inSign ? l.alert : null);
                 if (!signShown) signShown = add(sign.root, signLp);
             }
         } else if (signShown) {
@@ -448,6 +451,7 @@ public class CamService extends AccessibilityService implements Core.Watcher {
             wm.addView(v, lp);
             return true;
         } catch (Throwable t) {
+            Prefs.setOverlayError(this, t.getClass().getSimpleName() + ": " + t.getMessage());
             return false;
         }
     }

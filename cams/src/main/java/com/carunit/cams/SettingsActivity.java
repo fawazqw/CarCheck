@@ -175,6 +175,15 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
 
     private LinearLayout bubble() {
         LinearLayout c = U.col(this);
+        addRow(c, "التنبيه فوق التطبيقات", Widgets.segmented(this, new String[]{"الفقاعة", "لوحة السرعة بس"}, Prefs.alertStyle(this),
+                new Widgets.IntChange() {
+                    @Override
+                    public void on(int v) {
+                        Prefs.setAlertStyle(SettingsActivity.this, v);
+                        CamService s = CamService.instance;
+                        if (s != null) s.rebuild();
+                    }
+                }));
         addRow(c, "شكل الفقاعة", Widgets.segmented(this, new String[]{"حلقة", "شريط", "لوحة"}, Prefs.shape(this), new Widgets.IntChange() {
             @Override
             public void on(int v) {

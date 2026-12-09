@@ -47,9 +47,16 @@ public class HomeActivity extends Activity {
     private TextView weekday;
     private TextView greg;
     private TextView hijri;
+    private View digital;
+    private ClockView dial;
+    private LinearLayout weatherRow;
+    private WeatherIcon weatherIcon;
+    private TextView weatherTemp;
+    private TextView weatherText;
+    private LinearLayout musicTexts;
+    private View musicGap;
     private TextView title;
     private TextView artist;
-    private IconView playPause;
 
     private SimpleDateFormat fTime;
     private SimpleDateFormat fPeriod;
@@ -87,6 +94,21 @@ public class HomeActivity extends Activity {
         @Override
         public void run() {
             updateClock();
+        }
+    };
+
+    private final Runnable weatherDone = new Runnable() {
+        @Override
+        public void run() {
+            updateWeather();
+        }
+    };
+    private final Runnable weatherTick = new Runnable() {
+        @Override
+        public void run() {
+            Weather.refresh(HomeActivity.this, weatherDone);
+            updateWeather();
+            main.postDelayed(this, 5 * 60_000L);
         }
     };
 
@@ -150,6 +172,8 @@ public class HomeActivity extends Activity {
         receiverOn = true;
         updateClock();
         connectMedia();
+        main.removeCallbacks(weatherTick);
+        main.post(weatherTick);
         try {
             registerReceiver(camReceiver, new IntentFilter(CamCard.ACTION), CamCard.PERMISSION, main);
             camReceiverOn = true;
@@ -164,6 +188,9 @@ public class HomeActivity extends Activity {
         boolean cams = installed(CamCard.CAMS);
         if (camDock != null) camDock.setVisibility(cams ? View.VISIBLE : View.GONE);
         if (!cams && camCard != null) camCard.hide();
+        applyClockStyle();
+        updateClock();
+        updateWeather();
         if (!Store.setupShown(this)) {
             Store.setSetupShown(this);
             startActivity(new Intent(this, SetupActivity.class));
@@ -191,6 +218,7 @@ public class HomeActivity extends Activity {
         }
         main.removeCallbacks(camStale);
         main.removeCallbacks(clockRecheck);
+        main.removeCallbacks(weatherTick);
         super.onStop();
     }
 
@@ -213,28 +241,35 @@ public class HomeActivity extends Activity {
         LinearLayout top = U.row(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        LinearLayout clock = U.row(this);
-        clock.setBaselineAligned(true);
+        // The clock: an analog face, or the big digits. A long press opens the settings.
+        FrameLayout clockBox = new FrameLayout(this);
+        LinearLayout digits = U.row(this);
+        digits.setBaselineAligned(true);
         time = U.text(this, "", 167, U.TEXT, U.W_LIGHT);
         time.setTextDirection(View.TEXT_DIRECTION_LTR);
         time.setSingleLine(true);
         time.setLetterSpacing(-0.02f);
         period = U.text(this, "", 37, U.TEXT3, U.W_BOOK);
-        clock.addView(time, U.wrap());
-        clock.addView(period, U.m(U.wrap(), 12, 0, 0, 0));
-        clock.setLongClickable(true);
-        clock.setOnLongClickListener(new View.OnLongClickListener() {
+        digits.addView(time, U.wrap());
+        digits.addView(period, U.m(U.wrap(), 12, 0, 0, 0));
+        digital = digits;
+        clockBox.addView(digits, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL));
+        dial = new ClockView(this);
+        clockBox.addView(dial, new FrameLayout.LayoutParams(U.u(200), U.u(200), Gravity.CENTER_VERTICAL));
+        clockBox.setLongClickable(true);
+        clockBox.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
                 startActivity(new Intent(HomeActivity.this, SetupActivity.class));
                 return true;
             }
         });
-        top.addView(clock, U.wrap());
+        top.addView(clockBox, U.wrap());
 
         View divider = new View(this);
         divider.setBackgroundColor(0xFF222222);
-        top.addView(divider, U.m(U.lp(Math.max(1, U.u(1)), U.u(127)), 37, 0, 37, 0));
+        top.addView(divider, U.m(U.lp(Math.max(1, U.u(1)), U.u(147)), 37, 0, 37, 0));
 
         LinearLayout dates = U.col(this);
         weekday = U.text(this, "", 33, U.TEXT, U.W_MEDIUM);
@@ -243,12 +278,22 @@ public class HomeActivity extends Activity {
         dates.addView(weekday, U.wrap());
         dates.addView(greg, U.m(U.wrap(), 0, 10, 0, 0));
         dates.addView(hijri, U.m(U.wrap(), 0, 8, 0, 0));
+
+        // The weather where the car is, under the dates.
+        weatherRow = U.row(this);
+        weatherRow.setGravity(Gravity.CENTER_VERTICAL);
+        weatherIcon = new WeatherIcon(this);
+        weatherRow.addView(weatherIcon, U.lp(U.u(35), U.u(35)));
+        weatherTemp = U.text(this, "", 29, U.TEXT, U.W_REGULAR);
+        weatherTemp.setTextDirection(View.TEXT_DIRECTION_LTR);
+        weatherRow.addView(weatherTemp, U.m(U.wrap(), 11, 0, 0, 0));
+        weatherText = U.text(this, "", 20, U.TEXT2, U.W_BOOK);
+        weatherRow.addView(weatherText, U.m(U.wrap(), 11, 0, 0, 0));
+        weatherRow.setVisibility(View.GONE);
+        dates.addView(weatherRow, U.m(U.wrap(), 0, 10, 0, 0));
         top.addView(dates, U.wrap());
         mainCol.addView(top, U.m(U.matchWrap(), 0, 6, 0, 0));
 
-        mainCol.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        camCard = new CamCard(this);
-        mainCol.addView(camCard.root, U.wrap());
         mainCol.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
         FrameLayout horizon = new FrameLayout(this);
@@ -260,12 +305,12 @@ public class HomeActivity extends Activity {
         horizon.addView(accent, new FrameLayout.LayoutParams(U.u(93), Math.max(2, U.u(3)), Gravity.CENTER_VERTICAL | Gravity.START));
         mainCol.addView(horizon, new LinearLayout.LayoutParams(MATCH, U.u(4)));
 
-        mainCol.addView(musicRow(), U.m(U.matchWrap(), 0, 16, 0, 0));
+        mainCol.addView(bottomRow(), U.m(U.matchWrap(), 0, 14, 0, 0));
         root.addView(mainCol, new LinearLayout.LayoutParams(0, MATCH, 1f));
 
         LinearLayout dock = U.col(this);
         dock.setBackground(U.box(0xFF0A0A0A, 0xFF191919, 27));
-        dock.setPadding(U.u(10), U.u(12), U.u(10), U.u(12));
+        dock.setPadding(U.u(9), U.u(14), U.u(9), U.u(14));
         dock.addView(dockItem(IconView.PLAY_CIRCLE, "يوتيوب", false, launcher(YT)), dockLp());
         dock.addView(dockItem(IconView.MUSIC, "ميوزك", false, launcher(YTM)), dockLp());
         dock.addView(dockItem(IconView.PIN, "قوقل ماب", false, launcher(MAPS)), dockLp());
@@ -284,94 +329,95 @@ public class HomeActivity extends Activity {
                 brightness();
             }
         }), dockLp());
-        root.addView(dock, U.m(new LinearLayout.LayoutParams(U.u(100), MATCH), 43, 0, 0, 0));
+        root.addView(dock, U.m(new LinearLayout.LayoutParams(U.u(80), MATCH), 43, 0, 0, 0));
         return root;
     }
 
-    private View musicRow() {
-        LinearLayout music = U.row(this);
-        music.setGravity(Gravity.CENTER_VERTICAL);
-        music.addView(new IconView(this, IconView.MUSIC, U.ACCENT), U.lp(U.u(28), U.u(28)));
+    /** The music logo (and the song when one is playing), then the cameras window. */
+    private View bottomRow() {
+        LinearLayout row = U.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(U.u(69));
 
-        LinearLayout texts = U.row(this);
-        texts.setGravity(Gravity.CENTER_VERTICAL);
-        texts.setBaselineAligned(true);
+        FrameLayout logo = new FrameLayout(this);
+        logo.setBackground(U.press(0xFF0F0F0F, 0xFF222222, 30));
+        logo.setContentDescription("الموسيقى");
+        logo.setClickable(true);
+        logo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openMusic();
+            }
+        });
+        logo.addView(new IconView(this, IconView.MUSIC, U.ACCENT), new FrameLayout.LayoutParams(U.u(27), U.u(27), Gravity.CENTER));
+        row.addView(logo, U.lp(U.u(59), U.u(59)));
+
+        musicTexts = U.col(this);
+        musicTexts.setGravity(Gravity.CENTER_VERTICAL);
         title = U.text(this, "", 21, U.TEXT, U.W_MEDIUM);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setMaxWidth(U.u(560));
-        artist = U.text(this, "", 17, U.TEXT3, U.W_REGULAR);
+        artist = U.text(this, "", 16, U.TEXT3, U.W_REGULAR);
         artist.setSingleLine(true);
         artist.setEllipsize(TextUtils.TruncateAt.END);
-        artist.setMaxWidth(U.u(300));
-        texts.addView(title, U.wrap());
-        texts.addView(artist, U.m(U.wrap(), 12, 0, 0, 0));
-        texts.setClickable(true);
-        texts.setOnClickListener(new View.OnClickListener() {
+        musicTexts.addView(title, U.matchWrap());
+        musicTexts.addView(artist, U.m(U.matchWrap(), 0, 2, 0, 0));
+        musicTexts.setClickable(true);
+        musicTexts.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (controller != null) open(controller.getPackageName());
-                else if (noAccess) settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-                else open(YTM);
+                openMusic();
             }
         });
-        music.addView(texts, U.m(new LinearLayout.LayoutParams(0, U.u(59), 1f), 17, 0, 17, 0));
+        musicTexts.setVisibility(View.GONE);
+        row.addView(musicTexts, U.m(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f), 17, 0, 17, 0));
+        musicGap = new View(this);
+        row.addView(musicGap, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        LinearLayout controls = U.row(this);
-        controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        controls.addView(roundButton(new IconView(this, IconView.PREV, U.ICON), false, "السابق", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (controller != null) controller.getTransportControls().skipToPrevious();
-            }
-        }), U.lp(U.u(59), U.u(59)));
-        playPause = new IconView(this, IconView.PLAY, U.ACCENT);
-        controls.addView(roundButton(playPause, true, "تشغيل أو إيقاف", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                togglePlay();
-            }
-        }), U.m(U.lp(U.u(59), U.u(59)), 9, 0, 9, 0));
-        controls.addView(roundButton(new IconView(this, IconView.NEXT, U.ICON), false, "التالي", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (controller != null) controller.getTransportControls().skipToNext();
-            }
-        }), U.lp(U.u(59), U.u(59)));
-        music.addView(controls, U.wrap());
-        return music;
-    }
-
-    private View roundButton(IconView icon, boolean main, String label, View.OnClickListener l) {
-        FrameLayout b = new FrameLayout(this);
-        b.setBackground(U.press(main ? 0xFF181818 : 0xFF0F0F0F, main ? 0xFF2A2A2A : 0, 30));
-        b.setContentDescription(label);
-        b.setClickable(true);
-        b.setOnClickListener(l);
-        b.addView(icon, new FrameLayout.LayoutParams(U.u(23), U.u(23), Gravity.CENTER));
-        return b;
+        camCard = new CamCard(this);
+        row.addView(camCard.root, U.wrap());
+        return row;
     }
 
     private View dockItem(int icon, String label, boolean highlight, View.OnClickListener l) {
-        LinearLayout item = U.col(this);
-        item.setGravity(Gravity.CENTER);
+        FrameLayout item = new FrameLayout(this);
         item.setBackground(U.press(highlight ? 0xFF121212 : 0xFF0A0A0A, highlight ? 0xFF222222 : 0, 16));
         item.setContentDescription(label);
         item.setClickable(true);
         item.setOnClickListener(l);
-        item.addView(new IconView(this, icon, highlight ? U.ACCENT : U.ICON), U.lp(U.u(29), U.u(29)));
-        TextView t = U.text(this, label, 13, 0xFFB8B8B8, U.W_REGULAR);
-        t.setSingleLine(true);
-        t.setGravity(Gravity.CENTER);
-        item.addView(t, U.m(U.wrap(), 0, 6, 0, 0));
+        item.addView(new IconView(this, icon, highlight ? U.ACCENT : U.ICON), new FrameLayout.LayoutParams(U.u(33), U.u(33), Gravity.CENTER));
         return item;
     }
 
     private LinearLayout.LayoutParams dockLp() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, 0, 1f);
-        p.topMargin = U.u(3);
-        p.bottomMargin = U.u(3);
+        p.topMargin = U.u(4);
+        p.bottomMargin = U.u(4);
         return p;
+    }
+
+    private void applyClockStyle() {
+        if (dial == null) return;
+        int style = Store.clockStyle(this);
+        boolean analog = style != ClockView.DIGITAL;
+        dial.setStyle(analog ? style : ClockView.CLASSIC);
+        dial.setSeconds(Store.clockSeconds(this));
+        dial.setVisibility(analog ? View.VISIBLE : View.GONE);
+        digital.setVisibility(analog ? View.GONE : View.VISIBLE);
+    }
+
+    private void updateWeather() {
+        if (weatherRow == null) return;
+        Weather.Now w = Store.weatherOn(this) ? Weather.current(this) : null;
+        if (w == null) {
+            weatherRow.setVisibility(View.GONE);
+            return;
+        }
+        weatherIcon.setKind(w.kind);
+        weatherTemp.setText(w.temp + "°");
+        weatherText.setText(w.text);
+        weatherRow.setContentDescription("الطقس " + w.text + " " + w.temp + " درجة");
+        weatherRow.setVisibility(View.VISIBLE);
     }
 
     // ---------------------------------------------------------------- clock
@@ -395,6 +441,7 @@ public class HomeActivity extends Activity {
         long ms = System.currentTimeMillis();
         if (Clock.unsure(this, ms, timeSet)) {
             // Just started and the unit has not set its clock yet: no wrong time on screen.
+            if (dial != null) dial.setBlank(true);
             time.setText("--:--");
             time.setTextColor(U.TEXT3);
             period.setText("");
@@ -409,6 +456,11 @@ public class HomeActivity extends Activity {
         try {
             String zone = Clock.zone(this);
             if (!zone.equals(formatZone)) makeFormats(zone);
+            if (dial != null) {
+                dial.setBlank(false);
+                dial.setZone(zone);
+                dial.invalidate();
+            }
             time.setText(fTime.format(now));
             period.setText(fPeriod.format(now));
             weekday.setText(fWeekday.format(now));
@@ -492,32 +544,46 @@ public class HomeActivity extends Activity {
 
     private void updateMusic() {
         if (title == null) return;
-        if (controller == null) {
-            title.setText(noAccess ? "فعّل «الوصول للإشعارات» عشان تظهر الأغنية" : "ما فيه شي شغّال");
-            artist.setText(noAccess ? "" : "اضغط لفتح يوتيوب ميوزك");
-            playPause.setKind(IconView.PLAY);
-            return;
+        String t = null;
+        String a = null;
+        if (controller != null) {
+            MediaMetadata md = controller.getMetadata();
+            PlaybackState st = controller.getPlaybackState();
+            int state = st == null ? PlaybackState.STATE_NONE : st.getState();
+            boolean active = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_PAUSED
+                    || state == PlaybackState.STATE_BUFFERING;
+            if (md != null && active) {
+                t = md.getString(MediaMetadata.METADATA_KEY_TITLE);
+                a = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
+                if (a == null) a = md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+            }
         }
-        MediaMetadata md = controller.getMetadata();
-        String t = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
-        String a = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_ARTIST);
-        if (a == null && md != null) a = md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
-        title.setText(t != null ? t : appLabel(controller.getPackageName()));
-        artist.setText(a != null ? a : "");
-        PlaybackState s = controller.getPlaybackState();
-        boolean playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
-        playPause.setKind(playing ? IconView.PAUSE : IconView.PLAY);
+        boolean show = t != null && !t.isEmpty();
+        if (show) {
+            title.setText(t);
+            String app = appLabel(controller.getPackageName());
+            artist.setText(a != null && !a.isEmpty() ? a + " · " + app : app);
+        }
+        musicTexts.setVisibility(show ? View.VISIBLE : View.GONE);
+        musicGap.setVisibility(show ? View.GONE : View.VISIBLE);
     }
 
-    private void togglePlay() {
-        if (controller == null) {
+    /** The app that is playing, else YouTube Music. */
+    private void openMusic() {
+        if (controller != null) {
+            try {
+                android.app.PendingIntent pi = controller.getSessionActivity();
+                if (pi != null) {
+                    pi.send();
+                    return;
+                }
+            } catch (Throwable ignored) {
+                // open the app instead
+            }
+            open(controller.getPackageName());
+        } else {
             open(YTM);
-            return;
         }
-        PlaybackState s = controller.getPlaybackState();
-        boolean playing = s != null && s.getState() == PlaybackState.STATE_PLAYING;
-        if (playing) controller.getTransportControls().pause();
-        else controller.getTransportControls().play();
     }
 
     private boolean installed(String pkg) {

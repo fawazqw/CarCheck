@@ -64,8 +64,14 @@ public class SetupActivity extends Activity {
         steps = U.col(this);
         col.addView(steps, U.matchWrap());
 
+        col.addView(section("الساعة"), U.matchWrap());
+        col.addView(clockCard(), U.matchWrap());
+
         col.addView(section("السطوع"), U.matchWrap());
         col.addView(brightnessCard(), U.matchWrap());
+
+        col.addView(section("الطقس"), U.matchWrap());
+        col.addView(weatherCard(), U.matchWrap());
 
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(U.BG);
@@ -200,6 +206,84 @@ public class SetupActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- brightness settings
+
+    // ---------------------------------------------------------------- clock and weather
+
+    /** The six faces side by side, live; a tap picks one for the home screen. */
+    private View clockCard() {
+        LinearLayout card = U.col(this);
+        card.setBackground(U.box(0xFF0D0D0D, 0xFF1F1F1F, 18));
+        card.setPadding(U.u(16), U.u(16), U.u(16), U.u(8));
+        LinearLayout grid = U.row(this);
+        final LinearLayout[] tiles = new LinearLayout[ClockView.COUNT];
+        final TextView[] names = new TextView[ClockView.COUNT];
+        final ClockView[] faces = new ClockView[ClockView.COUNT];
+        final Runnable paint = new Runnable() {
+            @Override
+            public void run() {
+                int chosen = Store.clockStyle(SetupActivity.this);
+                for (int i = 0; i < tiles.length; i++) {
+                    boolean on = i == chosen;
+                    tiles[i].setBackground(U.box(on ? 0xFF141414 : 0xFF0A0A0A, on ? U.ACCENT : 0xFF1C1C1C, 20));
+                    tiles[i].setSelected(on);
+                    names[i].setTextColor(on ? U.ACCENT : U.TEXT);
+                }
+            }
+        };
+        for (int i = 0; i < ClockView.COUNT; i++) {
+            final int style = i;
+            LinearLayout tile = U.col(this);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(U.u(8), U.u(14), U.u(8), U.u(12));
+            tile.setClickable(true);
+            tile.setContentDescription("شكل الساعة " + ClockView.NAMES[i]);
+            ClockView face = new ClockView(this);
+            face.setStyle(i);
+            face.setSeconds(Store.clockSeconds(this));
+            face.setZone(Clock.zone(this));
+            faces[i] = face;
+            tile.addView(face, U.lp(U.u(118), U.u(118)));
+            names[i] = U.text(this, ClockView.NAMES[i], 17, U.TEXT, U.W_MEDIUM);
+            tile.addView(names[i], U.m(U.wrap(), 0, 10, 0, 0));
+            TextView note = U.text(this, ClockView.NOTES[i], 12, U.TEXT3, U.W_REGULAR);
+            note.setGravity(Gravity.CENTER);
+            tile.addView(note, U.m(U.wrap(), 0, 3, 0, 0));
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Store.setClockStyle(SetupActivity.this, style);
+                    paint.run();
+                }
+            });
+            tiles[i] = tile;
+            grid.addView(tile, U.m(U.weight(1f), i == 0 ? 0 : 10, 0, 0, 0));
+        }
+        paint.run();
+        card.addView(grid, U.matchWrap());
+        card.addView(toggle("عقرب الثواني", "يتحرك كل ثانية في الساعة الانالوق.", Store.clockSeconds(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean on) {
+                        Store.setClockSeconds(SetupActivity.this, on);
+                        for (ClockView f : faces) f.setSeconds(on);
+                    }
+                }), U.m(U.matchWrap(), 0, 8, 0, 0));
+        return card;
+    }
+
+    private View weatherCard() {
+        LinearLayout card = U.col(this);
+        card.setBackground(U.box(0xFF0D0D0D, 0xFF1F1F1F, 18));
+        card.setPadding(U.u(20), U.u(10), U.u(20), U.u(10));
+        card.addView(toggle("الطقس تحت التاريخ", "حسب موقع السيارة، ويتحدّث كل نص ساعة. يحتاج نت في المسجل.", Store.weatherOn(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean on) {
+                        Store.setWeatherOn(SetupActivity.this, on);
+                    }
+                }), U.matchWrap());
+        return card;
+    }
 
     private View brightnessCard() {
         LinearLayout card = U.col(this);

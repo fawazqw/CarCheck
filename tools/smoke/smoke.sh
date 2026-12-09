@@ -130,13 +130,27 @@ tap "وسط"
 tap "حلقة" && sleep 1 && shot preview-ring
 back
 
-step "Launcher with the camera card"
+step "Launcher with the camera card, clock faces and weather"
+adb shell pm grant com.carunit.home android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant com.carunit.home android.permission.ACCESS_COARSE_LOCATION
 adb shell cmd package set-home-activity com.carunit.home/.HomeActivity
 adb shell input keyevent KEYCODE_HOME
 sleep 4
 back
-sleep 2
+sleep 8
 shot launcher
+adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
+sleep 3
+adb shell input swipe 960 620 960 140 400
+sleep 2
+shot launcher-settings-clock
+tap "شكل الساعة رياضي" && back && sleep 2 && shot launcher-sport
+adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
+sleep 3
+adb shell input swipe 960 620 960 140 400
+sleep 2
+tap "شكل الساعة حلقات" && back && sleep 2
+adb shell cat /data/data/com.carunit.home/shared_prefs/home.xml 2> /dev/null | grep -E "wText|wTemp|wTime|clockStyle" | tee "$OUT/launcher-prefs.txt"
 
 step "Drive the test route"
 mapfile -t ROUTE < "$DIR/route.txt"
@@ -167,6 +181,25 @@ sleep 2
 adb shell am start -n $PKG/.MainActivity > /dev/null 2>&1
 sleep 3
 shot main-after-drive
+alive
+
+step "Speed sign only: the countdown inside the sign"
+adb shell am start -n $PKG/.SettingsActivity > /dev/null 2>&1
+sleep 3
+tap "لوحة السرعة بس"
+adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1
+sleep 2
+for i in $(seq 0 30); do
+    start=$(date +%s%N)
+    read -r lat lng <<< "${ROUTE[$i]}"
+    geo "$lat" "$lng"
+    if [ "$i" = 24 ]; then shot sign-countdown; fi
+    took=$(( ($(date +%s%N) - start) / 1000000 ))
+    if [ "$took" -lt 1000 ]; then sleep "$(awk "BEGIN{print (1000-$took)/1000}")"; fi
+done
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+shot launcher-rings
 alive
 
 step "Logs"
