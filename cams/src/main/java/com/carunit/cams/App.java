@@ -1,9 +1,11 @@
 package com.carunit.cams;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Process;
 
 import java.io.File;
@@ -21,10 +23,49 @@ import java.util.Locale;
  */
 public class App extends Application {
     private static final String FILE = "last-crash.txt";
+    private static volatile int resumed;
+
+    /** True while one of this app's own screens is in front (the overlays stay out of its way). */
+    static boolean inFront() {
+        return resumed > 0;
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityResumed(Activity a) {
+                resumed++;
+                CamService.ownScreen(true);
+            }
+
+            @Override
+            public void onActivityPaused(Activity a) {
+                resumed = Math.max(0, resumed - 1);
+                CamService.ownScreen(false);
+            }
+
+            @Override
+            public void onActivityCreated(Activity a, Bundle b) {
+            }
+
+            @Override
+            public void onActivityStarted(Activity a) {
+            }
+
+            @Override
+            public void onActivityStopped(Activity a) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity a, Bundle b) {
+            }
+
+            @Override
+            public void onActivityDestroyed(Activity a) {
+            }
+        });
         final Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override

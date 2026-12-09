@@ -69,6 +69,26 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         }
     };
 
+    private final Runnable refreshLater = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+        }
+    };
+
+    /**
+     * Our own screens report when they come and go: the service may have started while one was
+     * already in front, before any window change told it so.
+     */
+    static void ownScreen(boolean shown) {
+        CamService s = instance;
+        if (s == null) return;
+        s.handler.removeCallbacks(s.refreshLater);
+        if (shown) s.refresh();
+        // Leaving one screen for another of ours should not flash the windows.
+        else s.handler.postDelayed(s.refreshLater, 600);
+    }
+
     private final Runnable promptTick = new Runnable() {
         @Override
         public void run() {
@@ -270,7 +290,7 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         }
         Engine.Live l = core.live();
         boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
-        boolean hidden = inApp || (CARHOME.equals(fgPkg) && carHomeCard);
+        boolean hidden = inApp || App.inFront() || (CARHOME.equals(fgPkg) && carHomeCard);
         boolean showBubble = !hidden && fresh && l.alert != null;
         boolean onHome = fgPkg.equals(homePkg) || CARHOME.equals(fgPkg);
         boolean showSign = !hidden && !showBubble && fresh && Prefs.signOn(this)

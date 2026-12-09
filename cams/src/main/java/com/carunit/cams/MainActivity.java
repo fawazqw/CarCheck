@@ -140,7 +140,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
 
         callout = U.col(this);
         callout.setVisibility(View.GONE);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(U.u(310), WRAP, Gravity.TOP | Gravity.START);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(U.u(330), WRAP, Gravity.TOP | Gravity.START);
         cp.setMargins(U.u(16), U.u(16), U.u(16), U.u(16));
         mapFrame.addView(callout, cp);
 
@@ -468,19 +468,19 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
             callout.addView(r1, U.m(U.matchWrap(), 0, 12, 0, 0));
         }
         LinearLayout r2 = U.row(this);
-        r2.addView(Screen.button(this, Ico.MAP, "قوقل ماب", false, new View.OnClickListener() {
+        r2.addView(Screen.button(this, -1, "قوقل ماب", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openMaps(s);
             }
         }), new LinearLayout.LayoutParams(0, U.u(40), 1.3f));
-        r2.addView(Screen.button(this, Ico.EDIT, "تعديل", false, new View.OnClickListener() {
+        r2.addView(Screen.button(this, -1, "تعديل", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 SiteDialog.show(MainActivity.this, s, 0, 0, -1);
             }
         }), U.m(new LinearLayout.LayoutParams(0, U.u(40), 1f), 7, 0, 0, 0));
-        r2.addView(Screen.button(this, s.muted ? Ico.BELL : Ico.MUTE, s.muted ? "صوت" : "كتم", false, new View.OnClickListener() {
+        r2.addView(Screen.button(this, -1, s.muted ? "صوت" : "كتم", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 core.store.setMuted(s.id, !s.muted);

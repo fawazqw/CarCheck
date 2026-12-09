@@ -198,7 +198,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
             int det = s.detectSpeed(Prefs.detectPct(this));
             if (s.type == Site.BELT) sub = "حزام وجوال";
             else if (s.type == Site.SIGNAL) sub = "إشارة · الرصد " + det;
-            else sub = "الطريق " + (s.road > 0 ? s.road : "—") + " · الرصد " + (det > 0 ? det : "—") + (s.potential() ? " · محتمل" : " · مؤكد");
+            else sub = "الرصد " + (det > 0 ? det : "—") + (s.potential() ? " · محتمل" : " · مؤكد");
             col.addView(U.text(this, sub, 13, U.TEXT3, U.W_REGULAR), U.wrap());
             r.addView(col, U.m(new LinearLayout.LayoutParams(0, WRAP, 1f), 10, 0, 8, 0));
             r.addView(new Ico(this, Ico.forType(s.type), s.potential() ? 0xFFBDBDBD : U.typeColor(s.type)), U.lp(U.u(20), U.u(20)));

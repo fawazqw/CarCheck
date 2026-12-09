@@ -51,10 +51,10 @@ crashed() {
 back() { adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
 
 GEO_FULL=1
-geo() { # lat lng; 68 knots is 126 km/h
+geo() { # lat lng; the emulator passes the speed on as metres a second: 35 is 126 km/h
     if [ "$GEO_FULL" = 1 ]; then
         local r
-        r=$(adb emu geo fix "$2" "$1" 700 10 68 2>&1)
+        r=$(adb emu geo fix "$2" "$1" 700 10 35 2>&1)
         if echo "$r" | grep -q KO; then
             GEO_FULL=0
             echo "geo fix with speed not supported ($r), sending position only"
@@ -154,7 +154,8 @@ for i in "${!ROUTE[@]}"; do
         88) shot drive-screen ;;
         91) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
         97) shot asked-after-passing ;;
-        100) shot asked-after-passing-2 ;;
+        99) adb shell input tap 405 403 ;;  # «فيه كاميرا» on the question
+        100) shot answered ;;
     esac
     took=$(( ($(date +%s%N) - start) / 1000000 ))
     if [ "$took" -lt 1000 ]; then sleep "$(awk "BEGIN{print (1000-$took)/1000}")"; fi
