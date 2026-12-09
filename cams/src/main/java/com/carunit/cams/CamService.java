@@ -328,8 +328,11 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         bubbleShape = shape;
         bubbleScale = scale;
         bubble = Overlays.Bubble.create(this, shape, scale);
-        // The tall shape at the large size can be taller than the screen: shrink it to fit.
-        int room = screen().y - U.u(12);
+        // The tall shape at the large size can be taller than the screen: shrink it to fit,
+        // measured with every line showing.
+        Engine.Live sample = example();
+        bubble.set(sample, sample.alert, false);
+        int room = screen().y - U.u(8);
         int h = measure(bubble.root).y;
         if (h > room && room > 0) bubble = Overlays.Bubble.create(this, shape, scale * room / (float) h);
         bubbleLp = params();
@@ -359,7 +362,8 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         return p;
