@@ -289,11 +289,15 @@ public class CamService extends AccessibilityService implements Core.Watcher {
         }
         Engine.Live l = core.live();
         boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
-        boolean hidden = inApp || App.inFront() || (CARHOME.equals(fgPkg) && carHomeCard);
+        boolean ownScreen = inApp || App.inFront();
+        // The launcher shows its own camera card; the bubble joins it there only if asked to.
+        boolean onCarHome = CARHOME.equals(fgPkg) && carHomeCard;
+        boolean bubbleOnHome = Prefs.bubbleOnHome(this);
+        boolean hidden = ownScreen || onCarHome;
         // "Speed sign only": no bubble; the sign carries the countdown instead.
         boolean inSign = Prefs.alertStyle(this) == Prefs.ALERT_SIGN;
         boolean alert = fresh && l.alert != null;
-        boolean showBubble = !hidden && alert && !inSign;
+        boolean showBubble = alert && !inSign && !ownScreen && (!onCarHome || bubbleOnHome);
         boolean onHome = fgPkg.equals(homePkg) || CARHOME.equals(fgPkg);
         boolean showSign = !hidden && !showBubble && fresh
                 && ((inSign && alert) || (Prefs.signOn(this) && (Prefs.signScope(this) == Prefs.SCOPE_ALL || onHome)));
@@ -309,6 +313,8 @@ public class CamService extends AccessibilityService implements Core.Watcher {
             remove(bubble.root);
             bubbleShown = false;
         }
+
+        if (alert) noteAlert(l, inSign, ownScreen, onCarHome && !bubbleOnHome);
 
         if (showSign) {
             ensureSign();
@@ -439,6 +445,39 @@ public class CamService extends AccessibilityService implements Core.Watcher {
                 }
             }
         });
+    }
+
+    private String lastNote = "";
+
+    /** Keeps one line about the camera ahead: whether the bubble showed, and if not, why. */
+    private void noteAlert(Engine.Live l, boolean inSign, boolean ownScreen, boolean homeOff) {
+        String why;
+        if (inSign) {
+            why = "مختار «لوحة السرعة بس»، فالعدّ يطلع داخل لوحة السرعة";
+        } else if (ownScreen) {
+            why = "ما طلعت الفقاعة لأن تطبيق الكاميرات كان قدامك";
+        } else if (homeOff) {
+            why = "ما طلعت الفقاعة لأن الشاشة الرئيسية كانت قدامك وخيار «تطلع في الشاشة الرئيسية» مطفي، والعدّ في كرت الكاميرات";
+        } else if (bubbleShown) {
+            why = "طلعت الفقاعة فوق " + appLabel(fgPkg);
+        } else {
+            String err = Prefs.overlayError(this);
+            why = "ما قدرت تطلع الفقاعة فوق " + appLabel(fgPkg) + (err != null ? " (" + err + ")" : "");
+        }
+        String key = l.alert.site.id + "|" + why;
+        if (key.equals(lastNote)) return;
+        lastNote = key;
+        String time = new java.text.SimpleDateFormat("h:mm", Locale.US).format(new java.util.Date());
+        Prefs.setLastAlert(this, time + " · موقع " + l.alert.site.id + " على " + Overlays.distText(l.alert.dist) + ": " + why);
+    }
+
+    private String appLabel(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "تطبيق ما عرفته";
+        try {
+            return String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)));
+        } catch (Throwable t) {
+            return pkg;
+        }
     }
 
     private boolean add(View v, WindowManager.LayoutParams lp) {

@@ -18,6 +18,7 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
 
     private TextView sitesCount;
     private TextView confirmedCount;
+    private TextView lastAlert;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -62,6 +63,10 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
 
     @Override
     public void onSitesChanged() {
+        if (lastAlert != null) {
+            String note = Prefs.lastAlert(this);
+            lastAlert.setText(note == null ? "آخر تنبيه: ما فيه للحين" : "آخر تنبيه: " + note);
+        }
         SiteStore st = Core.get(this).store;
         if (sitesCount != null) sitesCount.setText(st.count() + " موقع");
         if (confirmedCount != null) confirmedCount.setText(st.confirmedSpeedCount() + " موقع");
@@ -198,6 +203,12 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
                 preview();
             }
         }));
+        addRow(c, "تطلع في الشاشة الرئيسية بعد", toggle("الفقاعة في الشاشة الرئيسية", Prefs.bubbleOnHome(this), new Widgets.IntChange() {
+            @Override
+            public void on(int v) {
+                Prefs.setBubbleOnHome(SettingsActivity.this, v == 1);
+            }
+        }));
         LinearLayout tryRow = rowBox();
         tryRow.addView(label("شوف الفقاعة"), new LinearLayout.LayoutParams(0, WRAP, 1f));
         tryRow.addView(Screen.button(this, -1, "جرّبها", false, new View.OnClickListener() {
@@ -244,6 +255,10 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
         TextView hint = U.text(this, "تقدر تسحب الفقاعة واللوحة لأي مكان في الشاشة، وضغطة على الفقاعة تكتم صوت الموقع اللي قدامك.", 13, U.TEXT3, U.W_REGULAR);
         hint.setSingleLine(false);
         c.addView(hint, U.m(U.matchWrap(), 2, 6, 2, 0));
+        lastAlert = U.text(this, "", 13.5f, U.TEXT2, U.W_REGULAR);
+        lastAlert.setSingleLine(false);
+        lastAlert.setLineSpacing(0, 1.2f);
+        c.addView(lastAlert, U.m(U.matchWrap(), 2, 10, 2, 0));
         return c;
     }
 

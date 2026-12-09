@@ -186,6 +186,7 @@ alive
 step "Speed sign only: the countdown inside the sign"
 adb shell am start -n $PKG/.SettingsActivity > /dev/null 2>&1
 sleep 3
+shot settings-last-alert
 tap "لوحة السرعة بس"
 adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1
 sleep 2

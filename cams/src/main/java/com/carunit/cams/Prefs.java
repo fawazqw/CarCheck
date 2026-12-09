@@ -111,4 +111,22 @@ final class Prefs {
         if (System.currentTimeMillis() - at > 24 * 3600_000L) return null;
         return sp(c).getString("overlayError", null);
     }
+
+    /** What happened with the bubble for the last camera approached, for the settings screen. */
+    static void setLastAlert(Context c, String note) {
+        sp(c).edit().putString("lastAlert", note).apply();
+    }
+
+    static String lastAlert(Context c) {
+        return sp(c).getString("lastAlert", null);
+    }
+
+    /** Show the bubble on the launcher's home screen too (its camera card counts down as well). */
+    static boolean bubbleOnHome(Context c) {
+        return sp(c).getBoolean("bubbleOnHome", true);
+    }
+
+    static void setBubbleOnHome(Context c, boolean v) {
+        sp(c).edit().putBoolean("bubbleOnHome", v).apply();
+    }
 }
