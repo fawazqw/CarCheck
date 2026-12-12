@@ -120,7 +120,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
                 SiteDialog.show(DriveActivity.this, null, l.lat, l.lng, l.moving ? Math.round(l.heading) : -1);
             }
         }), new LinearLayout.LayoutParams(0, U.u(51), 1.25f));
-        btns.addView(Screen.button(this, -1, "حد هذا الطريق", false, new View.OnClickListener() {
+        btns.addView(Screen.button(this, -1, "حد الطريق", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Engine.Live l = core.live();

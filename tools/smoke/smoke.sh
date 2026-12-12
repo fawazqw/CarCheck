@@ -112,7 +112,7 @@ shot import-summary
 tap "تمام" || back
 shot main-with-sites
 tap "موقع 501" && shot site-callout
-tap "حزام وجوال" && shot filter-belt
+tap "حزام" && shot filter-belt
 tap "الكل"
 alive
 
@@ -151,7 +151,8 @@ back
 
 step "Bubble shapes from the settings"
 geo 28.151079 40.847055
-tap "الإعدادات"
+adb shell am start -n $PKG/.SettingsActivity > /dev/null 2>&1
+sleep 3
 tap "شريط" && sleep 1 && shot preview-bar
 tap "لوحة" && sleep 1 && shot preview-sign
 tap "كبير" && sleep 1 && shot preview-sign-large
@@ -212,7 +213,7 @@ for i in "${!ROUTE[@]}"; do
         75) shot maybe-bubble ;;
         84) adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1 ;;
         88) shot drive-screen ;;
-        89) tap "حد هذا الطريق" && shot limit-here ; back ;;
+        89) tap "حد الطريق" && shot limit-here && back ;;
         91) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
         97) shot asked-after-passing ;;
         99) adb shell input tap 405 403 ;;  # «فيه كاميرا» on the question

@@ -199,7 +199,7 @@ public class SetupActivity extends Activity {
         texts.addView(d, U.m(U.wrap(), 0, 5, 0, 0));
         row.addView(texts, U.m(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f), 14, 0, 14, 0));
         if (action != null && onAction != null) {
-            TextView b = U.button(this, action, !done, new View.OnClickListener() {
+            TextView b = U.button(this, action, !done && !optional, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     onAction.run();

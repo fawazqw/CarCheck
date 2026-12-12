@@ -224,7 +224,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         p.addView(actions, U.m(U.matchWrap(), 0, 12, 0, 0));
 
         LinearLayout chipRow = U.row(this);
-        String[] names = {"الكل", "سرعة", "حزام وجوال", "إشارة", "حد سرعة"};
+        String[] names = {"الكل", "سرعة", "حزام", "إشارة", "حد سرعة"};
         int[] icons = {-1, Ico.CAM, Ico.BELT, Ico.SIGNAL, Ico.LIMIT};
         int[] colors = {0, U.ACCENT, U.BELT, U.SIGNAL, U.SIGN_RED};
         for (int i = 0; i < 5; i++) {
@@ -442,7 +442,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
 
         String info = s.type == Site.SPEED ? "سرعة متنقلة" : s.typeName();
         if (s.type == Site.SPEED) info += s.status == Site.CONFIRMED ? " · مؤكد " + Screen.ago(s.confirmedAt) : " · ما تأكد بعد";
-        else if (s.fixed()) info += " · ثابتة";
+        else if (s.fixed() && s.type != Site.FIXED) info += " · ثابتة";
         int wb = s.watchBearing();
         info += wb >= 0 ? " · يرصد اللي رايحين " + Text.compass(wb) : " · يرصد الاتجاهين";
         if (s.muted) info += " · مكتوم";

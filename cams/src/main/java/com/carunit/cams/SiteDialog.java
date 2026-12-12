@@ -48,6 +48,10 @@ final class SiteDialog {
         LinearLayout.LayoutParams c2p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         c2p.setMarginStart(U.u(22));
         cols.addView(c2, c2p);
+        LinearLayout c3 = U.col(a);
+        LinearLayout.LayoutParams c3p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        c3p.setMarginStart(U.u(22));
+        cols.addView(c3, c3p);
         final EditText id = field(a, s.id, "مثل 1043", InputType.TYPE_CLASS_TEXT);
         c1.addView(label(a, "رقم الموقع"), U.wrap());
         c1.addView(id, inputLp());
@@ -157,10 +161,10 @@ final class SiteDialog {
         if (base < 0) base = heading >= 0 ? heading : roadDirection(a, s.lat, s.lng);
         final int baseDir = base;
         final int[] dir = {base < 0 ? Prefs.DIR_BOTH : sel};
-        c2.addView(label(a, "يرصد"), U.wrap());
+        c3.addView(label(a, "يرصد"), U.wrap());
         final TextView dirNote = U.text(a, "", 13, U.TEXT3, U.W_REGULAR);
         final boolean fromCar = heading >= 0 || existing != null;
-        c2.addView(Widgets.segmented(a, new String[]{"اتجاهي", "الاتجاه المعاكس", "الاتجاهين"}, dir[0], new Widgets.IntChange() {
+        c3.addView(Widgets.segmented(a, new String[]{"اتجاهي", "الاتجاه المعاكس", "الاتجاهين"}, dir[0], new Widgets.IntChange() {
             @Override
             public void on(int v) {
                 dir[0] = v;
@@ -168,7 +172,8 @@ final class SiteDialog {
             }
         }), segLp());
         dirNote.setText(dirText(dir[0], baseDir, fromCar));
-        c2.addView(dirNote, U.m(U.wrap(), 0, 5, 0, 0));
+        dirNote.setSingleLine(false);
+        c3.addView(dirNote, U.m(U.matchWrap(), 0, 6, 0, 0));
 
         LinearLayout btns = U.row(a);
         btns.setGravity(Gravity.CENTER_VERTICAL);
@@ -237,9 +242,9 @@ final class SiteDialog {
                 }
             }), dp);
         }
-        root.addView(btns, U.m(U.matchWrap(), 0, 16, 0, 0));
+        root.addView(btns, U.m(U.matchWrap(), 0, 14, 0, 0));
 
-        d.setContentView(root, new ViewGroup.LayoutParams(U.u(760), ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.setContentView(root, new ViewGroup.LayoutParams(U.u(940), ViewGroup.LayoutParams.WRAP_CONTENT));
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawableResource(android.R.color.transparent);
@@ -315,7 +320,7 @@ final class SiteDialog {
 
     private static TextView label(Activity a, String s) {
         TextView t = U.text(a, s, 14, U.TEXT2, U.W_REGULAR);
-        t.setPadding(0, U.u(10), 0, U.u(5));
+        t.setPadding(0, U.u(8), 0, U.u(3));
         return t;
     }
 
