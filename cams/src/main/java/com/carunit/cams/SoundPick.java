@@ -71,7 +71,7 @@ final class SoundPick {
                                     pickTone(a, type);
                                     break;
                                 case 2:
-                                    pickFile(a);
+                                    pickFile(a, changed);
                                     break;
                                 case 3:
                                     if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -109,24 +109,54 @@ final class SoundPick {
         }
     }
 
-    private static void pickFile(Activity a) {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("audio/*");
+    static final int REQ_FILES = 7304;
+    private static final String[] AUDIO = {".mp3", ".m4a", ".wav", ".ogg", ".aac", ".amr", ".flac", ".3gp", ".opus"};
+
+    private static void pickFile(Activity a, Runnable changed) {
+        android.content.pm.PackageManager pm = a.getPackageManager();
         try {
-            a.startActivityForResult(i, REQ_FILE);
-            return;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("audio/*");
+            if (i.resolveActivity(pm) != null) {
+                a.startActivityForResult(i, REQ_FILE);
+                return;
+            }
+            Intent g = new Intent(Intent.ACTION_GET_CONTENT);
+            g.addCategory(Intent.CATEGORY_OPENABLE);
+            g.setType("audio/*");
+            if (g.resolveActivity(pm) != null) {
+                a.startActivityForResult(Intent.createChooser(g, "اختر الصوت"), REQ_FILE);
+                return;
+            }
         } catch (Throwable ignored) {
-            // try the older picker
+            // use our own list
         }
-        Intent g = new Intent(Intent.ACTION_GET_CONTENT);
-        g.addCategory(Intent.CATEGORY_OPENABLE);
-        g.setType("audio/*");
-        try {
-            a.startActivityForResult(Intent.createChooser(g, "اختر الصوت"), REQ_FILE);
-        } catch (Throwable t) {
-            Screen.toast(a, "ما لقيت برنامج ملفات في المسجل");
-        }
+        ownList(a, changed);
+    }
+
+    /** Units without a file picker: our own list of the sound files in the storage and on USB drives. */
+    private static void ownList(final Activity a, final Runnable changed) {
+        final int type = pendingType;
+        Import.listFiles(a, "اختر الصوت", AUDIO,
+                "حط الملف الصوتي (mp3 أو m4a أو wav) في مجلد التنزيلات أو على فلاش USB، وجرب مرة ثانية.", REQ_FILES,
+                new Import.FilePicked() {
+                    @Override
+                    public void on(File f) {
+                        if (type < 0) return;
+                        try {
+                            copy(a, Uri.fromFile(f), Beeper.soundFile(a, type));
+                            String n = f.getName();
+                            int dot = n.lastIndexOf('.');
+                            Prefs.setSound(a, type, Prefs.SOUND_FILE, null, dot > 0 ? n.substring(0, dot) : n);
+                        } catch (Throwable t) {
+                            Screen.toast(a, "ما قدرت أقرأ الملف");
+                            return;
+                        }
+                        changed.run();
+                        Core.get(a).previewSound(type);
+                    }
+                });
     }
 
     static boolean onResult(Activity a, int req, int res, Intent data, Runnable changed) {
@@ -161,6 +191,11 @@ final class SoundPick {
     }
 
     static boolean onPermission(Activity a, int req, int[] results, Runnable changed) {
+        if (req == REQ_FILES) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) ownList(a, changed);
+            else Screen.toast(a, "يحتاج إذن الملفات عشان يشوف الأصوات");
+            return true;
+        }
         if (req != REQ_MIC) return false;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && pendingType >= 0) {
             record(a, pendingType, changed);

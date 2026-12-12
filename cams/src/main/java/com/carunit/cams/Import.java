@@ -147,10 +147,31 @@ final class Import {
 
     // ---------------------------------------------------------------- our own file list
 
+    interface FilePicked {
+        void on(File f);
+    }
+
     /** For units without a system file picker: lists .xlsx and .csv files in Downloads, Documents and USB drives. */
     static void ownList(final Activity a) {
+        listFiles(a, "اختر ملف المواقع", new String[]{".xlsx", ".csv"},
+                "حط ملف المواقع (xlsx أو csv) في مجلد التنزيلات أو على فلاش USB، وجرب مرة ثانية.", REQ_FILES,
+                new FilePicked() {
+                    @Override
+                    public void on(final File f) {
+                        run(a, new Source() {
+                            @Override
+                            public InputStream open() throws Exception {
+                                return new FileInputStream(f);
+                            }
+                        });
+                    }
+                });
+    }
+
+    /** Our own list of the files with these endings in the unit's storage and on USB drives, newest first. */
+    static void listFiles(final Activity a, String title, final String[] exts, String emptyMsg, int req, final FilePicked picked) {
         if (a.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            a.requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_FILES);
+            a.requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, req);
             return;
         }
         final List<File> found = new ArrayList<>();
@@ -165,7 +186,7 @@ final class Import {
         File mnt = new File("/mnt/media_rw");
         File[] usb = mnt.listFiles();
         if (usb != null) Collections.addAll(roots, usb);
-        for (File r : roots) scan(r, 0, found);
+        for (File r : roots) scan(r, 0, found, exts);
         Collections.sort(found, new Comparator<File>() {
             @Override
             public int compare(File x, File y) {
@@ -173,7 +194,7 @@ final class Import {
             }
         });
         if (found.isEmpty()) {
-            Screen.message(a, "ما لقيت ملفات", "حط ملف المواقع (xlsx أو csv) في مجلد التنزيلات أو على فلاش USB، وجرب مرة ثانية.");
+            Screen.message(a, "ما لقيت ملفات", emptyMsg);
             return;
         }
         final Dialog d = new Dialog(a, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
@@ -182,7 +203,7 @@ final class Import {
         col.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         col.setPadding(U.u(18), U.u(16), U.u(18), U.u(12));
         col.setBackground(U.box(0xFF0E0E0E, 0xFF262626, 20));
-        col.addView(U.text(a, "اختر ملف المواقع", 20, U.TEXT, U.W_MEDIUM), U.wrap());
+        col.addView(U.text(a, title, 20, U.TEXT, U.W_MEDIUM), U.wrap());
         List<String> names = new ArrayList<>();
         for (File f : found) names.add(f.getName() + "\n" + f.getParent());
         ListView lv = new ListView(a);
@@ -198,14 +219,9 @@ final class Import {
         lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
-                final File f = found.get(pos);
+                File f = found.get(pos);
                 d.dismiss();
-                run(a, new Source() {
-                    @Override
-                    public InputStream open() throws Exception {
-                        return new FileInputStream(f);
-                    }
-                });
+                picked.on(f);
             }
         });
         col.addView(lv, U.m(new LinearLayout.LayoutParams(U.u(560), U.u(300)), 0, 10, 0, 0));
@@ -213,17 +229,22 @@ final class Import {
         d.show();
     }
 
-    private static void scan(File dir, int depth, List<File> out) {
+    private static void scan(File dir, int depth, List<File> out, String[] exts) {
         if (dir == null || depth > 3 || out.size() > 200) return;
         File[] files = dir.listFiles();
         if (files == null) return;
         for (File f : files) {
             if (f.getName().startsWith(".")) continue;
             if (f.isDirectory()) {
-                if (depth < 3 && !f.getName().equals("Android")) scan(f, depth + 1, out);
+                if (depth < 3 && !f.getName().equals("Android")) scan(f, depth + 1, out, exts);
             } else {
                 String n = f.getName().toLowerCase(Locale.ROOT);
-                if ((n.endsWith(".xlsx") || n.endsWith(".csv")) && !out.contains(f)) out.add(f);
+                for (String e : exts) {
+                    if (n.endsWith(e) && !out.contains(f)) {
+                        out.add(f);
+                        break;
+                    }
+                }
             }
         }
     }
