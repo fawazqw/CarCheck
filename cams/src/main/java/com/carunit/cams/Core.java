@@ -111,6 +111,8 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 long now = System.currentTimeMillis();
                 if (yes) store.setConfirmed(id, true, now);
                 else if (stale) store.setConfirmed(id, false, now);
+                // "No camera": with "once per site", leave it alone for 30 days.
+                if (!yes) Prefs.setNoAskUntil(app, id, now + 30 * Engine.DAY);
             }
         });
     }
@@ -119,9 +121,28 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         worker.post(new Runnable() {
             @Override
             public void run() {
-                beeper.play(Engine.SOUND_START);
+                beeper.play(Engine.SOUND_START, -1);
             }
         });
+    }
+
+    /** Plays a camera type's first-alert sound now (the settings screen's ▶). */
+    void previewSound(final int type) {
+        worker.post(new Runnable() {
+            @Override
+            public void run() {
+                beeper.play(Engine.SOUND_START, type);
+            }
+        });
+    }
+
+    static long endOfDay(long now) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(now);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 23);
+        c.set(java.util.Calendar.MINUTE, 59);
+        c.set(java.util.Calendar.SECOND, 59);
+        return c.getTimeInMillis();
     }
 
     // ---------------------------------------------------------------- engine
@@ -145,22 +166,24 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
             @Override
             public void run() {
                 for (Watcher w : watchers) w.onLive(out);
+                // No windows running: the launcher's card still gets the speed and the camera ahead.
+                if (OverlayHost.instance == null && Prefs.homeShown(app)) Shared.toHome(app, out);
             }
         });
     }
 
     private Engine.Config config() {
         Engine.Config c = new Engine.Config();
-        for (int t = 0; t < 3; t++) {
+        for (int t = 0; t < Site.CAM_TYPES; t++) {
             c.on[t] = Prefs.typeOn(app, t);
             c.dist[t] = Prefs.dist(app, t);
         }
         c.maybeMode = Prefs.maybeMode(app);
-        c.pct = Prefs.detectPct(app);
         c.recheckDays = Prefs.recheckDays(app);
-        c.askMaybe = Prefs.askMaybe(app);
         c.overBeep = Prefs.overBeep(app);
         c.sounds = Prefs.sounds(app);
+        c.limitHold = Prefs.limitHold(app);
+        c.limitSwitch = Prefs.limitSwitch(app);
         return c;
     }
 
@@ -175,12 +198,23 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
     }
 
     @Override
-    public void sound(int kind) {
-        beeper.play(kind);
+    public void sound(int kind, int type) {
+        beeper.play(kind, type);
     }
 
     @Override
     public void passed(final Site s, final boolean stale) {
+        long now = System.currentTimeMillis();
+        if (!stale) {
+            int mode = Prefs.askMode(app);
+            if (mode == Prefs.ASK_NEVER) return;
+            if (mode == Prefs.ASK_ONCE && Prefs.noAskUntil(app, s.id) > now) return;
+        }
+        // At most one question every five minutes.
+        if (now - Prefs.lastAsk(app) < 5 * 60_000L && now >= Prefs.lastAsk(app)) return;
+        Prefs.setLastAsk(app, now);
+        // Not answered: not again the same day.
+        if (!stale) Prefs.setNoAskUntil(app, s.id, endOfDay(now));
         main.post(new Runnable() {
             @Override
             public void run() {
@@ -236,15 +270,27 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         roadsReady = true;
     }
 
-    /** Finds the road each site sits on, and the travel direction when it is a one-way carriageway. */
+    /**
+     * Finds the road each site sits on and the direction it watches: a direction from the file (or
+     * the dialog) is snapped to the nearer direction of travel on the road there, or both ways when
+     * neither is near; with no direction, a one-way carriageway gives its travel direction, unless
+     * the two carriageways of a divided road are equally near (then both ways).
+     */
     private void matchSites() {
         Roads r = roads;
         if (r == null) return;
         List<Site> need = store.needingRoad();
         if (need.isEmpty()) return;
         Map<String, String> keys = new HashMap<>();
-        Map<String, Integer> bearings = new HashMap<>();
+        Map<String, Integer> autos = new HashMap<>();
+        Map<String, Integer> snapped = new HashMap<>();
         for (Site s : need) {
+            List<Roads.Match> cands;
+            try {
+                cands = r.candidates(s.lat, s.lng, 40);
+            } catch (RuntimeException ignored) {
+                cands = new java.util.ArrayList<>();
+            }
             Roads.Match m = null;
             try {
                 m = r.match(s.lat, s.lng, 0, false, 35, -1);
@@ -252,11 +298,50 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 m = null;
             }
             keys.put(s.id, m == null ? "" : m.key);
-            if (m != null) {
-                if ((m.way.flags & Roads.ONEWAY) != 0) bearings.put(s.id, (int) Math.round(m.bearing) % 360);
-                else if ((m.way.flags & Roads.ONEWAY_BACK) != 0) bearings.put(s.id, (int) Math.round(m.bearing + 180) % 360);
+            if (s.bearing >= 0) {
+                int b = snap(s.bearing, cands);
+                if (b != s.bearing) snapped.put(s.id, b);
+            } else if (m != null) {
+                int t = Roads.travel(m);
+                if (t >= 0 && !dividedHere(m, t, cands)) autos.put(s.id, t);
             }
         }
-        store.setRoadKeys(keys, bearings);
+        store.setRoadKeys(keys, autos, snapped);
+    }
+
+    /** The direction of travel nearest the written one, from the roads within reach; BOTH when none is near. */
+    static int snap(int written, List<Roads.Match> cands) {
+        if (cands.isEmpty()) return written;
+        int best = -1;
+        double bestDiff = 999;
+        double nearest = cands.get(0).dist;
+        for (Roads.Match m : cands) {
+            if (m.dist > nearest + 25) break;
+            int t = Roads.travel(m);
+            int[] dirs = t >= 0 ? new int[]{t} : new int[]{(int) Math.round(m.bearing + 360) % 360, (int) Math.round(m.bearing + 180) % 360};
+            for (int d : dirs) {
+                double diff = Geo.diff(d, written);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    best = d;
+                }
+            }
+        }
+        if (best < 0) return written;
+        // Across the road (as near one way as the other): watch both ways.
+        if (bestDiff > 80) return Site.BOTH;
+        return best;
+    }
+
+    /** True when another carriageway going the other way is about as near as the matched one. */
+    private static boolean dividedHere(Roads.Match m, int travel, List<Roads.Match> cands) {
+        for (Roads.Match o : cands) {
+            if (o.way == m.way || o.way.id == m.way.id) continue;
+            int t = Roads.travel(o);
+            if (t < 0) continue;
+            if (Geo.diff(t, travel) < 120) continue;
+            if (Math.abs(o.dist - m.dist) <= 12) return true;
+        }
+        return false;
     }
 }

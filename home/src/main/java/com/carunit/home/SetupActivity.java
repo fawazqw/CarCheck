@@ -97,8 +97,13 @@ public class SetupActivity extends Activity {
         steps.removeAllViews();
         steps.addView(step("الواجهة الرئيسية", "اختر «واجهة المسجل» كتطبيق الشاشة الرئيسية.",
                 isDefaultHome(), "تعيين", Settings.ACTION_HOME_SETTINGS, null), stepLp());
-        steps.addView(step("خدمة السطوع", "من «إمكانية الوصول» فعّل «واجهة المسجل: السطوع». هي اللي ترسم التعتيم وزر السطوع فوق أي تطبيق، وتوقف التعتيم مع كاميرا الرجوع. ما تقرأ أي محتوى من الشاشة.",
-                serviceOn(), "تفعيل", Settings.ACTION_ACCESSIBILITY_SETTINGS, null), stepLp());
+        boolean draw = DimHost.canDraw(this);
+        steps.addView(step("الظهور فوق التطبيقات", "اسمح لـ«واجهة المسجل» بالظهور فوق التطبيقات. منها يطلع التعتيم وزر السطوع فوق أي تطبيق، وتبقى مسموحة بعد ما تطفي السيارة وتشغلها.",
+                draw, "سماح", Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())), stepLp());
+        steps.addView(step(draw ? "خدمة السطوع (اختياري)" : "خدمة السطوع",
+                draw ? "إذا فعّلتها من «إمكانية الوصول» يوقف التعتيم مع كاميرا الرجوع. بعض المسجلات تطفيها لما تطفي السيارة."
+                        : "إذا مسجلك ما يسمح بالظهور فوق التطبيقات: فعّل «واجهة المسجل: السطوع» من «إمكانية الوصول». هي ترسم التعتيم وتوقفه مع كاميرا الرجوع، وما تقرأ أي محتوى من الشاشة.",
+                serviceOn() && DimService.connected, "تفعيل", Settings.ACTION_ACCESSIBILITY_SETTINGS, null), stepLp());
         steps.addView(step("سطوع النظام", "اسمح لـ«واجهة المسجل» بتعديل إعدادات النظام، عشان تتحكم بسطوع الشاشة نفسه.",
                 Settings.System.canWrite(this), "سماح", Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName())), stepLp());
         steps.addView(step("الأغنية الشغالة", "فعّل «الوصول للإشعارات» لـ«واجهة المسجل: الموسيقى»، عشان تظهر الأغنية وأزرار التحكم.",
@@ -153,7 +158,7 @@ public class SetupActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         refreshSteps();
-        DimService s = DimService.instance;
+        DimHost s = DimHost.instance;
         if (s != null) s.reapplyAuto();
     }
 
@@ -209,12 +214,13 @@ public class SetupActivity extends Activity {
 
     // ---------------------------------------------------------------- clock and weather
 
-    /** The six faces side by side, live; a tap picks one for the home screen. */
+    /** The faces in two rows, live; a tap picks one for the home screen. */
     private View clockCard() {
         LinearLayout card = U.col(this);
         card.setBackground(U.box(0xFF0D0D0D, 0xFF1F1F1F, 18));
         card.setPadding(U.u(16), U.u(16), U.u(16), U.u(8));
-        LinearLayout grid = U.row(this);
+        LinearLayout grid = U.col(this);
+        LinearLayout gridRow = null;
         final LinearLayout[] tiles = new LinearLayout[ClockView.COUNT];
         final TextView[] names = new TextView[ClockView.COUNT];
         final ClockView[] faces = new ClockView[ClockView.COUNT];
@@ -256,7 +262,11 @@ public class SetupActivity extends Activity {
                 }
             });
             tiles[i] = tile;
-            grid.addView(tile, U.m(U.weight(1f), i == 0 ? 0 : 10, 0, 0, 0));
+            if (i % 6 == 0) {
+                gridRow = U.row(this);
+                grid.addView(gridRow, U.m(U.matchWrap(), 0, i == 0 ? 0 : 10, 0, 0));
+            }
+            gridRow.addView(tile, U.m(U.weight(1f), i % 6 == 0 ? 0 : 10, 0, 0, 0));
         }
         paint.run();
         card.addView(grid, U.matchWrap());
@@ -295,7 +305,7 @@ public class SetupActivity extends Activity {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean on) {
                         Store.setHandleOn(SetupActivity.this, on);
-                        DimService s = DimService.instance;
+                        DimHost s = DimHost.instance;
                         if (s != null) s.showHandle(on);
                     }
                 }), U.matchWrap());
@@ -304,7 +314,7 @@ public class SetupActivity extends Activity {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean on) {
                         Store.setAuto(SetupActivity.this, on);
-                        DimService s = DimService.instance;
+                        DimHost s = DimHost.instance;
                         if (s != null && on) s.reapplyAuto();
                     }
                 }), U.matchWrap());
@@ -323,7 +333,7 @@ public class SetupActivity extends Activity {
             @Override
             public void onClick(View v) {
                 Store.setLevel(SetupActivity.this, 100);
-                DimService s = DimService.instance;
+                DimHost s = DimHost.instance;
                 if (s != null) s.setLevel(100, true);
                 Toast.makeText(SetupActivity.this, "رجع السطوع ١٠٠٪", Toast.LENGTH_SHORT).show();
             }
@@ -373,7 +383,7 @@ public class SetupActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s) {
                 if (day) Store.setDayLevel(SetupActivity.this, s.getProgress());
                 else Store.setNightLevel(SetupActivity.this, s.getProgress());
-                DimService svc = DimService.instance;
+                DimHost svc = DimHost.instance;
                 if (svc != null && Store.auto(SetupActivity.this)) svc.reapplyAuto();
             }
         });

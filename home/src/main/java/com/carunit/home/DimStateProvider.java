@@ -15,6 +15,11 @@ public class DimStateProvider extends ContentProvider {
     static final Uri URI = Uri.parse("content://com.carunit.home.dim/state");
     private static volatile float current;
 
+    /** How much the screen is dimmed now (0 none, up to about 0.9). */
+    static float current() {
+        return DimHost.instance == null ? 0f : current;
+    }
+
     static void set(Context c, float dim) {
         if (Math.abs(dim - current) < 0.001f) return;
         current = dim;
@@ -33,7 +38,7 @@ public class DimStateProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         MatrixCursor c = new MatrixCursor(new String[]{"dim"});
-        c.addRow(new Object[]{DimService.instance == null ? 0.0 : (double) current});
+        c.addRow(new Object[]{DimHost.instance == null ? 0.0 : (double) current});
         return c;
     }
 

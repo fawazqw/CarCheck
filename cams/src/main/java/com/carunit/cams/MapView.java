@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Typeface;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -306,6 +307,19 @@ final class MapView extends View {
         }
     }
 
+    private final Path arrow = new Path();
+    private final Paint label = labelPaint();
+
+    private static Paint labelPaint() {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF111111);
+        p.setTextAlign(Paint.Align.CENTER);
+        Typeface f = U.face(U.W_BOLD);
+        if (f != null) p.setTypeface(f);
+        p.setFakeBoldText(f == null);
+        return p;
+    }
+
     private void drawSites(Canvas c) {
         float r = U.u(11);
         for (Site s : sites) {
@@ -319,6 +333,41 @@ final class MapView extends View {
                 fill.setAlpha(46);
                 c.drawCircle(pt[0], pt[1], rr * 1.6f, fill);
                 fill.setAlpha(255);
+            }
+            int wb = s.watchBearing();
+            if (wb >= 0) {
+                // A small arrow outside the circle: the way the watched cars go.
+                c.save();
+                c.rotate(wb - rot(), pt[0], pt[1]);
+                Path ar = arrow;
+                ar.rewind();
+                float tip = rr * 1.95f;
+                float base = rr * 1.3f;
+                float half = rr * 0.42f;
+                ar.moveTo(pt[0], pt[1] - tip);
+                ar.lineTo(pt[0] + half, pt[1] - base);
+                ar.lineTo(pt[0] - half, pt[1] - base);
+                ar.close();
+                fill.setColor(s.type == Site.LIMIT ? 0xFFE6E6E6 : color);
+                fill.setAlpha(s.muted ? 110 : 255);
+                c.drawPath(ar, fill);
+                fill.setAlpha(255);
+                c.restore();
+            }
+            if (s.type == Site.LIMIT) {
+                // A small speed limit sign with its number.
+                fill.setColor(0xFFFFFFFF);
+                c.drawCircle(pt[0], pt[1], rr, fill);
+                mark.setColor(U.SIGN_RED);
+                mark.setPathEffect(null);
+                mark.setStrokeWidth(rr * 0.24f);
+                c.drawCircle(pt[0], pt[1], rr - rr * 0.12f, mark);
+                if (s.road > 0) {
+                    label.setTextSize(rr * (s.road >= 100 ? 0.78f : 0.95f));
+                    Paint.FontMetrics fm = label.getFontMetrics();
+                    c.drawText(String.valueOf(s.road), pt[0], pt[1] - (fm.ascent + fm.descent) / 2f, label);
+                }
+                continue;
             }
             fill.setColor(0xFF0A0A0A);
             c.drawCircle(pt[0], pt[1], rr, fill);

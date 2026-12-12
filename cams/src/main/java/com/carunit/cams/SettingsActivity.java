@@ -53,11 +53,13 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (SoundPick.onResult(this, req, res, data, refreshSounds)) return;
         if (!Import.onResult(this, req, res, data)) super.onActivityResult(req, res, data);
     }
 
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        if (SoundPick.onPermission(this, req, results, refreshSounds)) return;
         Import.onPermission(this, req);
     }
 
@@ -121,19 +123,21 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
 
     // ---------------------------------------------------------------- alerts
 
+    private static final int[] RECHECK = {7, 14, 30, 90, 0};
+
     private LinearLayout alerts() {
         LinearLayout c = U.col(this);
-        String[] names = {"كاميرات السرعة", "حزام وجوال", "الإشارات"};
-        int[] icons = {Ico.CAM, Ico.BELT, Ico.SIGNAL};
-        int[] colors = {U.ACCENT, U.BELT, U.SIGNAL};
-        for (int i = 0; i < 3; i++) {
-            final int type = i;
+        int[] types = {Site.SPEED, Site.FIXED, Site.BELT, Site.SIGNAL};
+        String[] names = {"سرعة متنقلة", "سرعة ثابتة", "حزام وجوال", "الإشارات"};
+        for (int i = 0; i < types.length; i++) {
+            final int type = types[i];
             LinearLayout r = rowBox();
-            r.addView(new Ico(this, icons[i], colors[i]), U.lp(U.u(18), U.u(18)));
+            r.addView(new Ico(this, Ico.forType(type), U.typeColor(type)), U.lp(U.u(18), U.u(18)));
             r.addView(label(names[i]), U.m(new LinearLayout.LayoutParams(0, WRAP, 1f), 9, 0, 0, 0));
-            int min = type == Site.SPEED ? 300 : 100;
-            int max = type == Site.SPEED ? 2000 : 1000;
-            int step = type == Site.SPEED ? 100 : 50;
+            boolean speed = type == Site.SPEED || type == Site.FIXED;
+            int min = speed ? 300 : 100;
+            int max = speed ? 2000 : 1000;
+            int step = speed ? 100 : 50;
             r.addView(Widgets.stepper(this, min, max, step, Prefs.dist(this, type), "م", new Widgets.IntChange() {
                 @Override
                 public void on(int v) {
@@ -148,6 +152,44 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
             }), U.m(U.wrap(), 8, 0, 0, 0));
             c.addView(r, rowLp());
         }
+
+        section(c, "صوت أول تنبيه");
+        for (int i = 0; i < types.length; i++) {
+            final int type = types[i];
+            LinearLayout r = rowBox();
+            r.addView(new Ico(this, Ico.forType(type), U.typeColor(type)), U.lp(U.u(18), U.u(18)));
+            r.addView(label(names[i]), U.m(new LinearLayout.LayoutParams(0, WRAP, 1f), 9, 0, 0, 0));
+            final TextView pick = U.text(this, SoundPick.describe(this, type), 13.5f, U.TEXT, U.W_REGULAR);
+            pick.setSingleLine(true);
+            pick.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            pick.setMaxWidth(U.u(120));
+            pick.setGravity(Gravity.CENTER);
+            pick.setPadding(U.u(11), 0, U.u(11), 0);
+            pick.setBackground(U.press(0xFF121212, 0xFF2A2A2A, 12));
+            pick.setContentDescription("صوت " + names[i]);
+            soundLabels[type] = pick;
+            pick.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SoundPick.choose(SettingsActivity.this, type, refreshSounds);
+                }
+            });
+            r.addView(pick, U.lp(WRAP, U.u(30)));
+            FrameLayout play = new FrameLayout(this);
+            play.setBackground(U.press(0xFF121212, 0xFF2A2A2A, 12));
+            play.setContentDescription("اسمع صوت " + names[i]);
+            play.addView(new Ico(this, Ico.PLAY, U.ACCENT), new FrameLayout.LayoutParams(U.u(16), U.u(16), Gravity.CENTER));
+            play.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Core.get(SettingsActivity.this).previewSound(type);
+                }
+            });
+            r.addView(play, U.m(U.lp(U.u(36), U.u(30)), 6, 0, 0, 0));
+            c.addView(r, rowLp());
+        }
+
+        section(c, "المواقع");
         addRow(c, "المواقع المحتملة", Widgets.segmented(this, new String[]{"عادي", "هادئ", "بدون"}, Prefs.maybeMode(this),
                 new Widgets.IntChange() {
                     @Override
@@ -155,25 +197,67 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
                         Prefs.setMaybeMode(SettingsActivity.this, v);
                     }
                 }));
-        addRow(c, "اسألني لما أمر موقع محتمل", toggle("اسألني لما أمر موقع محتمل", Prefs.askMaybe(this), new Widgets.IntChange() {
+        addStack(c, "التحقق من المواقع المحتملة (فيه كاميرا؟)", Widgets.segmented(this, new String[]{"أبد", "مرة وحدة لكل موقع", "كل مرة"},
+                Prefs.askMode(this), new Widgets.IntChange() {
+                    @Override
+                    public void on(int v) {
+                        Prefs.setAskMode(SettingsActivity.this, v);
+                    }
+                }));
+        int rc = Prefs.recheckDays(this);
+        int sel = 0;
+        for (int i = 0; i < RECHECK.length; i++) if (RECHECK[i] == rc) sel = i;
+        addStack(c, "«لازالت الكاميرا موجودة؟» للمتنقلة، كل", Widgets.segmented(this, new String[]{"أسبوع", "أسبوعين", "شهر", "3 شهور", "أبد"},
+                sel, new Widgets.IntChange() {
+                    @Override
+                    public void on(int v) {
+                        Prefs.setRecheckDays(SettingsActivity.this, RECHECK[v]);
+                    }
+                }));
+
+        section(c, "حد السرعة في لوحة السرعة");
+        addRow(c, "يبقى حد النقطة بعدها", Widgets.stepper(this, 500, 5000, 500, Prefs.limitHold(this), "م", new Widgets.IntChange() {
             @Override
             public void on(int v) {
-                Prefs.setAskMaybe(SettingsActivity.this, v == 1);
+                Prefs.setLimitHold(SettingsActivity.this, v);
             }
         }));
-        addRow(c, "أعيد سؤال المؤكد بعد", Widgets.stepper(this, 1, 90, 1, Prefs.recheckDays(this), "يوم", new Widgets.IntChange() {
+        addRow(c, "يتغير لحد النقطة الجاية قبلها", Widgets.stepper(this, 500, 5000, 500, Prefs.limitSwitch(this), "م", new Widgets.IntChange() {
             @Override
             public void on(int v) {
-                Prefs.setRecheckDays(SettingsActivity.this, v);
+                Prefs.setLimitSwitch(SettingsActivity.this, v);
             }
         }));
-        addRow(c, "سرعة الرصد إذا ناقصة: الطريق +", Widgets.stepper(this, 0, 30, 1, Prefs.detectPct(this), "٪", new Widgets.IntChange() {
-            @Override
-            public void on(int v) {
-                Prefs.setDetectPct(SettingsActivity.this, v);
-            }
-        }));
+        TextView hint = U.text(this, "الحد ياخذ من النقاط اللي باتجاه سيرك على نفس الطريق: الكاميرات اللي لها سرعة طريق ونقاط «حد سرعة». وإذا تعارضوا يطلع الأقل.", 13, U.TEXT3, U.W_REGULAR);
+        hint.setSingleLine(false);
+        c.addView(hint, U.m(U.matchWrap(), 2, 4, 2, 0));
         return c;
+    }
+
+    private final TextView[] soundLabels = new TextView[Site.CAM_TYPES];
+
+    private final Runnable refreshSounds = new Runnable() {
+        @Override
+        public void run() {
+            for (int t = 0; t < soundLabels.length; t++) {
+                if (soundLabels[t] != null) soundLabels[t].setText(SoundPick.describe(SettingsActivity.this, t));
+            }
+        }
+    };
+
+    private void section(LinearLayout c, String title) {
+        TextView t = U.text(this, title, 14, U.TEXT3, U.W_MEDIUM);
+        c.addView(t, U.m(U.matchWrap(), 2, 10, 2, 6));
+    }
+
+    /** A label with its control under it, for controls too wide to sit beside the label. */
+    private void addStack(LinearLayout col, String text, View control) {
+        LinearLayout r = U.col(this);
+        r.setBackground(U.box(0xFF0F0F0F, 0, 12));
+        r.setPadding(U.u(11), U.u(8), U.u(11), U.u(9));
+        r.addView(label(text), U.matchWrap());
+        r.addView(control, U.m(U.wrap(), 0, 7, 0, 0));
+        col.addView(r, rowLp());
     }
 
     // ---------------------------------------------------------------- bubble and sign
@@ -185,7 +269,7 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
                     @Override
                     public void on(int v) {
                         Prefs.setAlertStyle(SettingsActivity.this, v);
-                        CamService s = CamService.instance;
+                        OverlayHost s = OverlayHost.instance;
                         if (s != null) s.rebuild();
                     }
                 }));
@@ -203,12 +287,14 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
                 preview();
             }
         }));
-        addRow(c, "تطلع في الشاشة الرئيسية بعد", toggle("الفقاعة في الشاشة الرئيسية", Prefs.bubbleOnHome(this), new Widgets.IntChange() {
-            @Override
-            public void on(int v) {
-                Prefs.setBubbleOnHome(SettingsActivity.this, v == 1);
-            }
-        }));
+        addStack(c, "في الشاشة الرئيسية", Widgets.segmented(this, new String[]{"الكرت والفقاعة", "الكرت بس", "الفقاعة بس"},
+                Prefs.homeMode(this), new Widgets.IntChange() {
+                    @Override
+                    public void on(int v) {
+                        Prefs.setHomeMode(SettingsActivity.this, v);
+                        Shared.sendHomeMode(SettingsActivity.this);
+                    }
+                }));
         LinearLayout tryRow = rowBox();
         tryRow.addView(label("شوف الفقاعة"), new LinearLayout.LayoutParams(0, WRAP, 1f));
         tryRow.addView(Screen.button(this, -1, "جرّبها", false, new View.OnClickListener() {
@@ -231,7 +317,7 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
                         Prefs.setSignScope(SettingsActivity.this, v);
                     }
                 }));
-        addRow(c, "تنبيه تجاوز السرعة", toggle("تنبيه تجاوز السرعة", Prefs.overBeep(this), new Widgets.IntChange() {
+        addRow(c, "صفارة تجاوز حد الطريق", toggle("صفارة تجاوز حد الطريق", Prefs.overBeep(this), new Widgets.IntChange() {
             @Override
             public void on(int v) {
                 Prefs.setOverBeep(SettingsActivity.this, v == 1);
@@ -263,9 +349,9 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
     }
 
     private void preview() {
-        CamService s = CamService.instance;
+        OverlayHost s = OverlayHost.instance;
         if (s != null) s.preview();
-        else Screen.toast(this, "فعّل «خدمة التنبيهات» من خطوات التشغيل عشان تطلع الفقاعة");
+        else Screen.toast(this, "اسمح بـ«الظهور فوق التطبيقات» من خطوات التشغيل عشان تطلع الفقاعة");
     }
 
     // ---------------------------------------------------------------- data

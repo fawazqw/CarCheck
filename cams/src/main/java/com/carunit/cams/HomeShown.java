@@ -1,0 +1,16 @@
+package com.carunit.cams;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/** The launcher says when its home screen comes to the front or leaves it. */
+public class HomeShown extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context c, Intent i) {
+        boolean shown = i.getBooleanExtra("shown", false);
+        Prefs.setHomeShown(c, shown);
+        OverlayHost.homeChanged(shown);
+        if (shown) Shared.toHome(c, Core.get(c).live());
+    }
+}

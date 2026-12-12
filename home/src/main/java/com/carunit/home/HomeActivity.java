@@ -185,7 +185,12 @@ public class HomeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        DimHost.startWithPermission(this);
         boolean cams = installed(CamCard.CAMS);
+        if (cams) {
+            tellCams(true);
+            wakeCams();
+        }
         if (camDock != null) camDock.setVisibility(cams ? View.VISIBLE : View.GONE);
         if (!cams && camCard != null) camCard.hide();
         applyClockStyle();
@@ -194,6 +199,44 @@ public class HomeActivity extends Activity {
         if (!Store.setupShown(this)) {
             Store.setSetupShown(this);
             startActivity(new Intent(this, SetupActivity.class));
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        tellCams(false);
+        super.onPause();
+    }
+
+    /** The cameras app shows its bubble and sign by what is in front: say when the home screen is. */
+    private void tellCams(boolean shown) {
+        try {
+            Intent i = new Intent("com.carunit.home.SHOWN");
+            i.setPackage(CamCard.CAMS);
+            i.putExtra("shown", shown);
+            i.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            sendBroadcast(i, CamCard.PERMISSION);
+        } catch (Throwable ignored) {
+            // the cameras app is not there
+        }
+    }
+
+    private long camsWoken;
+
+    /**
+     * Starts the cameras app's location service: the unit may have force-stopped it when the car
+     * was switched off, and nothing else would start it again.
+     */
+    private void wakeCams() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - camsWoken < 60_000L && camsWoken != 0) return;
+        camsWoken = now;
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".Tracker"));
+            startForegroundService(i);
+        } catch (Throwable ignored) {
+            // an older cameras app, or no location permission there yet
         }
     }
 
@@ -233,13 +276,13 @@ public class HomeActivity extends Activity {
         LinearLayout root = U.row(this);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(U.BG);
-        root.setPadding(U.u(37), U.u(22), U.u(37), U.u(28));
+        root.setPadding(U.u(37), U.u(37), U.u(37), U.u(37));
 
         LinearLayout mainCol = U.col(this);
         // Set the direction before the start padding: a view not yet in the window would put a
         // relative padding on the left and keep it there.
         mainCol.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        mainCol.setPaddingRelative(U.u(27), 0, 0, 0);
+        mainCol.setPaddingRelative(0, 0, 0, 0);
 
         LinearLayout top = U.row(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -259,7 +302,7 @@ public class HomeActivity extends Activity {
         clockBox.addView(digits, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER_VERTICAL));
         dial = new ClockView(this);
-        clockBox.addView(dial, new FrameLayout.LayoutParams(U.u(200), U.u(200), Gravity.CENTER_VERTICAL));
+        clockBox.addView(dial, new FrameLayout.LayoutParams(U.u(253), U.u(253), Gravity.CENTER_VERTICAL));
         clockBox.setLongClickable(true);
         clockBox.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
@@ -272,30 +315,30 @@ public class HomeActivity extends Activity {
 
         View divider = new View(this);
         divider.setBackgroundColor(0xFF222222);
-        top.addView(divider, U.m(U.lp(Math.max(1, U.u(1)), U.u(147)), 37, 0, 37, 0));
+        top.addView(divider, U.m(U.lp(Math.max(1, U.u(1)), U.u(173)), 37, 0, 37, 0));
 
         LinearLayout dates = U.col(this);
-        weekday = U.text(this, "", 33, U.TEXT, U.W_MEDIUM);
-        greg = U.text(this, "", 23, U.TEXT2, U.W_BOOK);
-        hijri = U.text(this, "", 23, U.TEXT2, U.W_BOOK);
+        weekday = U.text(this, "", 37, U.TEXT, U.W_MEDIUM);
+        greg = U.text(this, "", 25, U.TEXT2, U.W_BOOK);
+        hijri = U.text(this, "", 25, U.TEXT2, U.W_BOOK);
         dates.addView(weekday, U.wrap());
-        dates.addView(greg, U.m(U.wrap(), 0, 10, 0, 0));
-        dates.addView(hijri, U.m(U.wrap(), 0, 8, 0, 0));
+        dates.addView(greg, U.m(U.wrap(), 0, 4, 0, 0));
+        dates.addView(hijri, U.m(U.wrap(), 0, 4, 0, 0));
 
         // The weather where the car is, under the dates.
         weatherRow = U.row(this);
         weatherRow.setGravity(Gravity.CENTER_VERTICAL);
         weatherIcon = new WeatherIcon(this);
-        weatherRow.addView(weatherIcon, U.lp(U.u(35), U.u(35)));
-        weatherTemp = U.text(this, "", 29, U.TEXT, U.W_REGULAR);
+        weatherRow.addView(weatherIcon, U.lp(U.u(40), U.u(40)));
+        weatherTemp = U.text(this, "", 33, U.TEXT, U.W_REGULAR);
         weatherTemp.setTextDirection(View.TEXT_DIRECTION_LTR);
         weatherRow.addView(weatherTemp, U.m(U.wrap(), 11, 0, 0, 0));
-        weatherText = U.text(this, "", 20, U.TEXT2, U.W_BOOK);
+        weatherText = U.text(this, "", 23, U.TEXT2, U.W_BOOK);
         weatherRow.addView(weatherText, U.m(U.wrap(), 11, 0, 0, 0));
         weatherRow.setVisibility(View.GONE);
         dates.addView(weatherRow, U.m(U.wrap(), 0, 10, 0, 0));
         top.addView(dates, U.wrap());
-        mainCol.addView(top, U.m(U.matchWrap(), 0, 6, 0, 0));
+        mainCol.addView(top, U.matchWrap());
 
         mainCol.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
@@ -308,12 +351,12 @@ public class HomeActivity extends Activity {
         horizon.addView(accent, new FrameLayout.LayoutParams(U.u(93), Math.max(2, U.u(3)), Gravity.CENTER_VERTICAL | Gravity.START));
         mainCol.addView(horizon, new LinearLayout.LayoutParams(MATCH, U.u(4)));
 
-        mainCol.addView(bottomRow(), U.m(U.matchWrap(), 0, 14, 0, 0));
+        mainCol.addView(bottomRow(), U.m(U.matchWrap(), 0, 17, 0, 0));
         root.addView(mainCol, new LinearLayout.LayoutParams(0, MATCH, 1f));
 
         LinearLayout dock = U.col(this);
-        dock.setBackground(U.box(0xFF0A0A0A, 0xFF191919, 27));
-        dock.setPadding(U.u(9), U.u(14), U.u(9), U.u(14));
+        dock.setBackground(U.box(0xFF0A0A0A, 0xFF191919, 29));
+        dock.setPadding(U.u(11), U.u(16), U.u(11), U.u(16));
         dock.addView(dockItem(IconView.PLAY_CIRCLE, "يوتيوب", false, launcher(YT)), dockLp());
         dock.addView(dockItem(IconView.MUSIC, "ميوزك", false, launcher(YTM)), dockLp());
         dock.addView(dockItem(IconView.PIN, "قوقل ماب", false, launcher(MAPS)), dockLp());
@@ -332,7 +375,7 @@ public class HomeActivity extends Activity {
                 brightness();
             }
         }), dockLp());
-        root.addView(dock, U.m(new LinearLayout.LayoutParams(U.u(80), MATCH), 43, 0, 0, 0));
+        root.addView(dock, U.m(new LinearLayout.LayoutParams(U.u(91), MATCH), 43, 0, 0, 0));
         return root;
     }
 
@@ -352,17 +395,24 @@ public class HomeActivity extends Activity {
                 openMusic();
             }
         });
-        logo.addView(new IconView(this, IconView.MUSIC, U.ACCENT), new FrameLayout.LayoutParams(U.u(27), U.u(27), Gravity.CENTER));
-        row.addView(logo, U.lp(U.u(59), U.u(59)));
+        logo.setBackground(U.press(0xFF0F0F0F, 0xFF222222, 35));
+        logo.addView(new IconView(this, IconView.MUSIC, U.ACCENT), new FrameLayout.LayoutParams(U.u(35), U.u(35), Gravity.CENTER));
+        row.addView(logo, U.lp(U.u(69), U.u(69)));
 
         musicTexts = U.col(this);
+        musicTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         musicTexts.setGravity(Gravity.CENTER_VERTICAL);
         title = U.text(this, "", 21, U.TEXT, U.W_MEDIUM);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
+        // Always on the right, Arabic or English; each still reads in its own direction.
+        title.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        title.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         artist = U.text(this, "", 16, U.TEXT3, U.W_REGULAR);
         artist.setSingleLine(true);
         artist.setEllipsize(TextUtils.TruncateAt.END);
+        artist.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        artist.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         musicTexts.addView(title, U.matchWrap());
         musicTexts.addView(artist, U.m(U.matchWrap(), 0, 2, 0, 0));
         musicTexts.setClickable(true);
@@ -388,7 +438,7 @@ public class HomeActivity extends Activity {
         item.setContentDescription(label);
         item.setClickable(true);
         item.setOnClickListener(l);
-        item.addView(new IconView(this, icon, highlight ? U.ACCENT : U.ICON), new FrameLayout.LayoutParams(U.u(33), U.u(33), Gravity.CENTER));
+        item.addView(new IconView(this, icon, highlight ? U.ACCENT : U.ICON), new FrameLayout.LayoutParams(U.u(43), U.u(43), Gravity.CENTER));
         return item;
     }
 
@@ -638,7 +688,7 @@ public class HomeActivity extends Activity {
     }
 
     private void brightness() {
-        DimService s = DimService.instance;
+        DimHost s = DimHost.instance;
         if (s != null) {
             s.togglePanel();
         } else {

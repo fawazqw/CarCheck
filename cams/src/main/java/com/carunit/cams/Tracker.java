@@ -28,7 +28,12 @@ public class Tracker extends Service implements LocationListener {
     }
 
     static void start(Context c) {
-        if (running || !canRun(c)) return;
+        start(c, false);
+    }
+
+    /** again: also when it is running, so it picks up the windows (after the permission was given). */
+    static void start(Context c, boolean again) {
+        if ((running && !again) || !canRun(c)) return;
         try {
             c.startForegroundService(new Intent(c, Tracker.class));
         } catch (Throwable ignored) {
@@ -51,12 +56,14 @@ public class Tracker extends Service implements LocationListener {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        OverlayHost.startWithPermission(this);
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         running = false;
+        OverlayHost.serviceGone(this);
         try {
             if (lm != null) lm.removeUpdates(this);
         } catch (Throwable ignored) {

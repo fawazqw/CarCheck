@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Only to find the sites file on units without a system file picker. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- The bubble and the speed sign over other apps; this stays granted when the unit restarts. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Only when the user records their own alert sound. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".App"
@@ -85,9 +90,30 @@
                 android:resource="@xml/cam_service" />
         </service>
 
+        <!-- The launcher starts it when the unit wakes up (the unit may have force-stopped the app). -->
         <service
             android:name=".Tracker"
-            android:exported="false"
+            android:exported="true"
+            android:permission="com.carunit.permission.SHARED"
             android:foregroundServiceType="location" />
+
+        <receiver
+            android:name=".HomeShown"
+            android:exported="true"
+            android:permission="com.carunit.permission.SHARED">
+            <intent-filter>
+                <action android:name="com.carunit.home.SHOWN" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".Boot"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -55,6 +55,12 @@ final class SiteStore {
         return byId.size();
     }
 
+    synchronized int limitCount() {
+        int n = 0;
+        for (Site s : byId.values()) if (s.type == Site.LIMIT) n++;
+        return n;
+    }
+
     synchronized int confirmedSpeedCount() {
         int n = 0;
         for (Site s : byId.values()) if (s.type == Site.SPEED && s.status == Site.CONFIRMED) n++;
@@ -150,7 +156,7 @@ final class SiteStore {
     }
 
     /** Road keys worked out from the roads data ("" when a site is on no known road). */
-    synchronized void setRoadKeys(Map<String, String> keys, Map<String, Integer> bearings) {
+    synchronized void setRoadKeys(Map<String, String> keys, Map<String, Integer> bearings, Map<String, Integer> snapped) {
         if (keys.isEmpty()) return;
         List<Site> changed = new ArrayList<>();
         for (Map.Entry<String, String> e : keys.entrySet()) {
@@ -159,10 +165,13 @@ final class SiteStore {
             s.roadKey = e.getValue();
             Integer b = bearings.get(e.getKey());
             s.autoBearing = b == null ? -1 : b;
+            Integer sn = snapped.get(e.getKey());
+            if (sn != null && s.bearing >= 0) s.bearing = sn;
             changed.add(s);
         }
         db.putAll(changed);
         reindex();
+        notifyChanged();
     }
 
     synchronized void clearRoadKeys() {

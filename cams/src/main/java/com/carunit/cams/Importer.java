@@ -25,13 +25,15 @@ final class Importer {
     static final int STATUS = 8;
     static final int DATE = 9;
     static final int NOTE = 10;
-    private static final int PLACE = 11;
-    private static final int ROLES = 12;
+    static final int BOTHWAYS = 11;
+    private static final int PLACE = 12;
+    private static final int ROLES = 13;
 
     static final class Parsed {
         final List<Site> sites = new ArrayList<>();
         final Map<String, Long> confirms = new LinkedHashMap<>();
         int skipped;
+        int noDirection;
         int sitesSheets;
         int confirmSheets;
     }
@@ -42,6 +44,8 @@ final class Importer {
         int confirmed;
         int unknownConfirms;
         int skipped;
+        /** Rows marked "one way" with no direction given: kept as both ways. */
+        int noDirection;
     }
 
     private Importer() {}
@@ -122,7 +126,15 @@ final class Importer {
             s.road = road >= 10 && road <= 160 ? road : 0;
             int det = c[DETECT] >= 0 ? Text.parseInt(cell(row, c[DETECT])) : 0;
             s.detect = det >= 10 && det <= 220 ? det : 0;
-            s.bearing = c[BEARING] >= 0 ? Text.bearing(cell(row, c[BEARING])) : -1;
+            String dirRaw = c[BEARING] >= 0 ? cell(row, c[BEARING]) : "";
+            s.bearing = Text.bothWays(dirRaw) ? Site.BOTH : Text.bearing(dirRaw);
+            String both = c[BOTHWAYS] >= 0 ? cell(row, c[BOTHWAYS]) : "";
+            if (Text.yes(both)) {
+                s.bearing = Site.BOTH;
+            } else if (Text.no(both) && s.bearing < 0) {
+                s.bearing = Site.BOTH;
+                out.noDirection++;
+            }
             s.note = c[NOTE] >= 0 ? cell(row, c[NOTE]).trim() : "";
             if (c[STATUS] >= 0 && Text.yes(cell(row, c[STATUS]))) {
                 long t = c[DATE] >= 0 ? date(cell(row, c[DATE]), now) : now;
@@ -155,6 +167,7 @@ final class Importer {
         if (Text.has(n, "سرعه", "speed", "limit", "الحد")) return ROAD;
         if (Text.has(n, "تاريخ", "date")) return DATE;
         if (Text.has(n, "حاله", "موكد", "status", "confirm", "تاكيد")) return STATUS;
+        if (Text.has(n, "اتجاهين", "الاتجاهين", "both", "twoway", "bidirection", "بالاتجاهين")) return BOTHWAYS;
         if (Text.has(n, "اتجاه", "direction", "bearing", "heading")) return BEARING;
         if (Text.has(n, "نوع", "type", "category", "تصنيف", "الفئه")) return TYPE;
         if (Text.has(n, "رقم", "كود", "code", "serial", "تسلسل") || n.equals("id") || n.startsWith("site")) return ID;
@@ -229,6 +242,7 @@ final class Importer {
     static Summary merge(Map<String, Site> store, Parsed p) {
         Summary sum = new Summary();
         sum.skipped = p.skipped;
+        sum.noDirection = p.noDirection;
         for (Site s : p.sites) {
             Site old = store.get(s.id);
             if (old == null) {
@@ -243,10 +257,11 @@ final class Importer {
             old.type = s.type;
             old.road = s.road;
             old.detect = s.detect;
+            boolean turned = old.bearing != s.bearing;
             old.bearing = s.bearing;
             if (!s.note.isEmpty()) old.note = s.note;
             old.manual = false;
-            if (moved) {
+            if (moved || turned) {
                 old.roadKey = null;
                 old.autoBearing = -1;
             }

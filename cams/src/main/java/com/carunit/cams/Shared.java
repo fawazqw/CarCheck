@@ -7,8 +7,15 @@ import android.content.Intent;
 final class Shared {
     static final String ACTION = "com.carunit.cams.LIVE";
     static final String PERMISSION = "com.carunit.permission.SHARED";
+    /** From the launcher: its home screen came to the front ("shown" true) or left it. */
+    static final String HOME_ACTION = "com.carunit.home.SHOWN";
 
     private Shared() {}
+
+    /** Settings changed what the home screen shows: send the live state again right away. */
+    static void sendHomeMode(Context c) {
+        toHome(c, Core.get(c).live());
+    }
 
     static void toHome(Context c, Engine.Live l) {
         if (l == null) return;
@@ -21,6 +28,8 @@ final class Shared {
             i.putExtra("limit", l.limit);
             i.putExtra("road", l.road == null ? "" : l.road);
             i.putExtra("over", l.over);
+            i.putExtra("overDetect", l.overDetect);
+            i.putExtra("homeMode", Prefs.homeMode(c));
             i.putExtra("signOn", Prefs.signOn(c));
             Engine.Alert a = l.alert;
             i.putExtra("alert", a != null);

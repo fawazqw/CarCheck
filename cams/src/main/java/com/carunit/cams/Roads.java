@@ -236,6 +236,48 @@ final class Roads {
      * The road under a point: the nearest segment within maxDist metres, preferring segments that
      * run the way the car is heading and the road it was already on.
      */
+    /** The nearest point of every way within maxDist (one match per way), nearest first. */
+    List<Match> candidates(double lat, double lng, double maxDist) {
+        int level = levels.length - 1;
+        double dLat = maxDist / Geo.M_PER_DEG;
+        double dLng = dLat / Math.max(0.2, Math.cos(Math.toRadians(lat)));
+        List<Way> ways = new ArrayList<>();
+        ways(level, lat - dLat, lng - dLng, lat + dLat, lng + dLng, ways);
+        double[] seg = new double[3];
+        List<Match> out = new ArrayList<>();
+        for (Way w : ways) {
+            Match m = null;
+            for (int k = 0; k + 1 < w.lat.length; k++) {
+                Geo.toSegment(lat, lng, w.lat[k] / 1e6, w.lng[k] / 1e6, w.lat[k + 1] / 1e6, w.lng[k + 1] / 1e6, seg);
+                if (seg[0] > maxDist) continue;
+                if (m == null || seg[0] < m.dist) {
+                    if (m == null) m = new Match();
+                    m.way = w;
+                    m.dist = seg[0];
+                    m.bearing = seg[1];
+                }
+            }
+            if (m != null) {
+                m.key = key(w);
+                out.add(m);
+            }
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<Match>() {
+            @Override
+            public int compare(Match a, Match b) {
+                return Double.compare(a.dist, b.dist);
+            }
+        });
+        return out;
+    }
+
+    /** The direction traffic moves on a matched one-way way, or -1 when it is two-way. */
+    static int travel(Match m) {
+        if ((m.way.flags & ONEWAY) != 0) return (int) Math.round(m.bearing + 360) % 360;
+        if ((m.way.flags & ONEWAY_BACK) != 0) return (int) Math.round(m.bearing + 180) % 360;
+        return -1;
+    }
+
     Match match(double lat, double lng, double heading, boolean useHeading, double maxDist, long preferId) {
         int level = levels.length - 1;
         double dLat = maxDist / Geo.M_PER_DEG;

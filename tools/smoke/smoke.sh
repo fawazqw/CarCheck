@@ -91,7 +91,13 @@ shot main-empty
 alive
 
 step "Settings and drive screens without GPS"
-tap "الإعدادات" && shot settings && back
+if tap "الإعدادات"; then
+    shot settings
+    tap "الافتراضي" && shot sound-picker && back
+    adb shell input swipe 1600 620 1600 120 500; sleep 1; shot settings-scrolled
+    adb shell input swipe 1600 620 1600 120 500; sleep 1; shot settings-scrolled-more
+    back
+fi
 tap "وضع القيادة" && shot drive-no-gps && { tap "خروج" || back; }
 tap "إضافة يدوي" && shot add-site && { tap "إلغاء" || back; }
 alive
@@ -110,15 +116,38 @@ tap "حزام وجوال" && shot filter-belt
 tap "الكل"
 alive
 
-step "Location and the alerts service"
+step "Import new types and directions (fixed, limit points, the «اتجاهين» column)"
+adb push "$DIR/sites2.xlsx" /sdcard/Download/sites2.xlsx > /dev/null
+adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/sites2.xlsx \
+    -t application/vnd.openxmlformats-officedocument.spreadsheetml.sheet -n $PKG/.MainActivity > /dev/null
+sleep 5
+shot import2-summary
+tap "تمام" || back
+tap "حد سرعة" && shot filter-limit
+tap "سرعة" && shot filter-speed
+tap "موقع 701" && shot site-callout-fixed
+tap "الكل"
+alive
+
+step "Location and «display over other apps» (no accessibility service)"
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION; do
     adb shell pm grant $PKG android.permission.$p
 done
-adb shell settings put secure enabled_accessibility_services $PKG/$PKG.CamService
-adb shell settings put secure accessibility_enabled 1
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell appops set com.carunit.home SYSTEM_ALERT_WINDOW allow
+adb shell am start -n $PKG/.SetupActivity > /dev/null 2>&1
 sleep 4
-adb shell dumpsys accessibility | grep -i -m 3 "carunit" || echo "service not listed"
+shot cams-setup
+back
 alive
+
+step "Ask about potential sites every time (the default is never)"
+adb shell am start -n $PKG/.SettingsActivity > /dev/null 2>&1
+sleep 3
+adb shell input swipe 1600 620 1600 120 500; sleep 1
+adb shell input swipe 1600 620 1600 120 500; sleep 1
+tap "كل مرة" && shot ask-every-time
+back
 
 step "Bubble shapes from the settings"
 geo 28.151079 40.847055
@@ -148,6 +177,21 @@ tap "شكل الساعة رياضي" && back && sleep 2 && shot launcher-sport
 adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
 sleep 3
 adb shell input swipe 960 620 960 140 400
+sleep 1
+adb shell input swipe 960 620 960 300 400
+sleep 2
+shot launcher-settings-clock-2
+tap "شكل الساعة أبيض كروم" && back && sleep 2 && shot launcher-chrome
+adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
+sleep 3
+adb shell input swipe 960 620 960 140 400
+sleep 1
+adb shell input swipe 960 620 960 300 400
+sleep 2
+tap "شكل الساعة مربع أرقام" && back && sleep 2 && shot launcher-square-digits
+adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
+sleep 3
+adb shell input swipe 960 620 960 140 400
 sleep 2
 tap "شكل الساعة حلقات" && back && sleep 2
 adb shell cat /data/data/com.carunit.home/shared_prefs/home.xml 2> /dev/null | grep -E "wText|wTemp|wTime|clockStyle" | tee "$OUT/launcher-prefs.txt"
@@ -168,6 +212,7 @@ for i in "${!ROUTE[@]}"; do
         75) shot maybe-bubble ;;
         84) adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1 ;;
         88) shot drive-screen ;;
+        89) tap "حد هذا الطريق" && shot limit-here ; back ;;
         91) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
         97) shot asked-after-passing ;;
         99) adb shell input tap 405 403 ;;  # «فيه كاميرا» on the question

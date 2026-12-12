@@ -37,7 +37,8 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
     private TextView counts;
     private EditText search;
     private TextView confirmedBtn;
-    private final TextView[] chips = new TextView[4];
+    private final TextView[] chips = new TextView[5];
+    private static final int[] CHIP_TYPE = {-1, Site.SPEED, Site.BELT, Site.SIGNAL, Site.LIMIT};
     private int filter = -1;
     private boolean confirmedOnly;
     private final List<Site> shown = new ArrayList<>();
@@ -215,17 +216,19 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
             public void onClick(View v) {
                 double lat = map.hasMe() ? map.meLat() : Prefs.lastLat(MainActivity.this);
                 double lng = map.hasMe() ? map.meLng() : Prefs.lastLng(MainActivity.this);
-                SiteDialog.show(MainActivity.this, null, lat, lng, -1);
+                Engine.Live l = core.live();
+                boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 15_000L && map.hasMe();
+                SiteDialog.show(MainActivity.this, null, lat, lng, fresh ? Math.round(l.heading) : -1);
             }
         }), U.m(new LinearLayout.LayoutParams(0, U.u(51), 1f), 9, 0, 0, 0));
         p.addView(actions, U.m(U.matchWrap(), 0, 12, 0, 0));
 
         LinearLayout chipRow = U.row(this);
-        String[] names = {"الكل", "سرعة", "حزام وجوال", "إشارة"};
-        int[] icons = {-1, Ico.CAM, Ico.BELT, Ico.SIGNAL};
-        int[] colors = {0, U.ACCENT, U.BELT, U.SIGNAL};
-        for (int i = 0; i < 4; i++) {
-            final int type = i - 1;
+        String[] names = {"الكل", "سرعة", "حزام وجوال", "إشارة", "حد سرعة"};
+        int[] icons = {-1, Ico.CAM, Ico.BELT, Ico.SIGNAL, Ico.LIMIT};
+        int[] colors = {0, U.ACCENT, U.BELT, U.SIGNAL, U.SIGN_RED};
+        for (int i = 0; i < 5; i++) {
+            final int type = CHIP_TYPE[i];
             LinearLayout chip = U.row(this);
             chip.setGravity(Gravity.CENTER);
             chip.setClickable(true);
@@ -305,9 +308,9 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
     }
 
     private void paintChips() {
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             if (chips[i] == null) continue;
-            boolean on = filter == i - 1;
+            boolean on = filter == CHIP_TYPE[i];
             View chip = (View) chips[i].getParent();
             if (chip != null) chip.setBackground(U.box(on ? 0xFF161616 : 0xFF0C0C0C, on ? U.ACCENT : 0xFF232323, 18.5f));
             chips[i].setTextColor(on ? U.TEXT : U.TEXT2);
@@ -323,11 +326,13 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         SiteStore st = core.store;
         List<Site> all = st.all();
         map.setSites(all);
-        counts.setText(String.format(Locale.US, "%d موقع · %d مؤكد", st.count(), st.confirmedSpeedCount()));
+        int limits = st.limitCount();
+        counts.setText(String.format(Locale.US, "%d كاميرا · %d مؤكد", st.count() - limits, st.confirmedSpeedCount())
+                + (limits > 0 ? String.format(Locale.US, " · %d حد سرعة", limits) : ""));
         String q = Text.norm(search.getText().toString());
         shown.clear();
         for (Site s : all) {
-            if (filter >= 0 && s.type != filter) continue;
+            if (filter == Site.SPEED ? s.type != Site.SPEED && s.type != Site.FIXED : filter >= 0 && s.type != filter) continue;
             if (confirmedOnly && !s.confirmed()) continue;
             if (!q.isEmpty() && !Text.norm(s.id).contains(q) && !Text.norm(s.note).contains(q)) continue;
             shown.add(s);
@@ -435,18 +440,22 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         top.addView(tag(s), U.wrap());
         callout.addView(top, U.matchWrap());
 
-        String info = s.typeName();
+        String info = s.type == Site.SPEED ? "سرعة متنقلة" : s.typeName();
         if (s.type == Site.SPEED) info += s.status == Site.CONFIRMED ? " · مؤكد " + Screen.ago(s.confirmedAt) : " · ما تأكد بعد";
-        else info += " · ثابتة";
+        else if (s.fixed()) info += " · ثابتة";
+        int wb = s.watchBearing();
+        info += wb >= 0 ? " · يرصد اللي رايحين " + Text.compass(wb) : " · يرصد الاتجاهين";
         if (s.muted) info += " · مكتوم";
         if (!TextUtils.isEmpty(s.note)) info += " · " + s.note;
         TextView it = U.text(this, info, 13.5f, U.TEXT2, U.W_REGULAR);
         callout.addView(it, U.m(U.matchWrap(), 0, 6, 0, 0));
 
         LinearLayout stats = U.row(this);
-        int det = s.detectSpeed(Prefs.detectPct(this));
-        stats.addView(stat("سرعة الطريق", s.road > 0 ? String.valueOf(s.road) : "—"), new LinearLayout.LayoutParams(0, WRAP, 1f));
-        stats.addView(stat("سرعة الرصد", s.type == Site.BELT ? "—" : det > 0 ? String.valueOf(det) : "—"), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        int det = s.detectSpeed();
+        stats.addView(stat(s.type == Site.LIMIT ? "حد السرعة" : "سرعة الطريق", s.road > 0 ? String.valueOf(s.road) : "—"), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        if (s.type != Site.LIMIT) {
+            stats.addView(stat("سرعة الرصد", s.type == Site.BELT ? "—" : det > 0 ? String.valueOf(det) : "—"), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        }
         String away = map.hasMe() ? Overlays.distText((int) Math.round(Geo.dist(map.meLat(), map.meLng(), s.lat, s.lng))) : "—";
         stats.addView(stat("يبعد", away), new LinearLayout.LayoutParams(0, WRAP, 1f));
         callout.addView(stats, U.m(U.matchWrap(), 0, 10, 0, 0));
@@ -480,12 +489,14 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
                 SiteDialog.show(MainActivity.this, s, 0, 0, -1);
             }
         }), U.m(new LinearLayout.LayoutParams(0, U.u(40), 1f), 7, 0, 0, 0));
-        r2.addView(Screen.button(this, -1, s.muted ? "صوت" : "كتم", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                core.store.setMuted(s.id, !s.muted);
-            }
-        }), U.m(new LinearLayout.LayoutParams(0, U.u(40), 1f), 7, 0, 0, 0));
+        if (s.camera()) {
+            r2.addView(Screen.button(this, -1, s.muted ? "صوت" : "كتم", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    core.store.setMuted(s.id, !s.muted);
+                }
+            }), U.m(new LinearLayout.LayoutParams(0, U.u(40), 1f), 7, 0, 0, 0));
+        }
         callout.addView(r2, U.m(U.matchWrap(), 0, 8, 0, 0));
     }
 
@@ -500,7 +511,11 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         String t;
         int color;
         int border;
-        if (s.type != Site.SPEED) {
+        if (s.type == Site.LIMIT) {
+            t = "حد " + (s.road > 0 ? s.road : "—");
+            color = U.TEXT2;
+            border = 0xFF2A2A2A;
+        } else if (s.type != Site.SPEED) {
             t = "ثابتة";
             color = U.TEXT2;
             border = 0xFF2A2A2A;
@@ -607,12 +622,18 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
             icon.set(Ico.forType(s.type), color);
             title.setText("موقع " + s.id);
             String line;
+            int det = s.detectSpeed();
             if (s.type == Site.BELT) line = "حزام وجوال";
-            else if (s.type == Site.SIGNAL) line = "إشارة · الرصد " + s.detectSpeed(Prefs.detectPct(MainActivity.this));
-            else line = "سرعة · الطريق " + (s.road > 0 ? s.road : "—") + " · الرصد " + (s.detectSpeed(Prefs.detectPct(MainActivity.this)) > 0 ? s.detectSpeed(Prefs.detectPct(MainActivity.this)) : "—");
+            else if (s.type == Site.SIGNAL) line = "إشارة · الرصد " + det;
+            else if (s.type == Site.LIMIT) line = "حد سرعة " + (s.road > 0 ? s.road : "—");
+            else line = (s.type == Site.FIXED ? "سرعة ثابتة" : "سرعة متنقلة") + " · الطريق " + (s.road > 0 ? s.road : "—") + " · الرصد " + (det > 0 ? det : "—");
             if (s.muted) line += " · مكتوم";
             sub.setText(line);
-            if (s.type != Site.SPEED) {
+            if (s.type == Site.LIMIT) {
+                tag.setText("حد");
+                tag.setTextColor(U.TEXT2);
+                tag.setBackground(U.box(0, 0xFF2A2A2A, 12));
+            } else if (s.type != Site.SPEED) {
                 tag.setText("ثابتة");
                 tag.setTextColor(U.TEXT2);
                 tag.setBackground(U.box(0, 0xFF2A2A2A, 12));

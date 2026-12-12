@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -63,7 +64,6 @@ final class CamCard {
         // The sign sits in the rounded end with the same 9 units all round.
         idle.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         idle.setPaddingRelative(U.u(20), 0, U.u(9), 0);
-        idle.setMinimumHeight(U.u(69));
         idleNext = U.row(c);
         idleNext.setGravity(Gravity.CENTER_VERTICAL);
         idleNext.addView(new IconView(c, IconView.CAM, U.ACCENT), U.lp(U.u(20), U.u(20)));
@@ -94,14 +94,14 @@ final class CamCard {
         idleSign = new Sign(c);
         idleSpeedBox.addView(idleSign, U.m(U.lp(U.u(51), U.u(51)), 15, 0, 0, 0));
         idle.addView(idleSpeedBox, U.wrap());
-        root.addView(idle, U.wrap());
+        // Fixed heights keep each sign concentric with the card's rounded end.
+        root.addView(idle, U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(69)));
 
         // Near: the countdown with a filling bar.
         near = U.row(c);
         near.setGravity(Gravity.CENTER_VERTICAL);
         near.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        near.setPaddingRelative(U.u(20), U.u(11), U.u(11), U.u(11));
-        near.setMinimumHeight(U.u(78));
+        near.setPaddingRelative(U.u(20), 0, U.u(11), 0);
         near.addView(new IconView(c, IconView.CAM, U.ACCENT), U.lp(U.u(23), U.u(23)));
         LinearLayout dc = U.col(c);
         LinearLayout dr = U.row(c);
@@ -132,7 +132,7 @@ final class CamCard {
         nearSign = new Sign(c);
         nearSpeedBox.addView(nearSign, U.m(U.lp(U.u(56), U.u(56)), 17, 0, 0, 0));
         near.addView(nearSpeedBox, U.m(U.wrap(), 17, 0, 0, 0));
-        root.addView(near, U.wrap());
+        root.addView(near, U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(78)));
 
         root.setClickable(true);
         root.setOnClickListener(new View.OnClickListener() {
@@ -160,6 +160,12 @@ final class CamCard {
         int speed = i.getIntExtra("speed", 0);
         int limit = i.getIntExtra("limit", 0);
         boolean over = i.getBooleanExtra("over", false);
+        boolean overDetect = i.getBooleanExtra("overDetect", false);
+        // The cameras app's setting: the bubble alone on the home screen hides this card.
+        if (i.getIntExtra("homeMode", 0) == 2) {
+            root.setVisibility(View.GONE);
+            return false;
+        }
         if (i.getBooleanExtra("alert", false)) {
             int dist = i.getIntExtra("aDist", 0);
             int total = Math.max(1, i.getIntExtra("aTotal", 1000));
@@ -172,12 +178,12 @@ final class CamCard {
             nearUnit.setText(dist >= 1000 ? "كم" : "م");
             nearLabel.setText(i.getStringExtra("aLabel"));
             int color = level == 2 ? BAD : level == 1 ? WARN : GOOD;
-            nearBar.set(1f - dist / (float) total, maybe ? 0xFF7A7A7A : type == 1 ? 0xFF5AA9E6 : type == 2 ? 0xFFF2C14E : U.ACCENT);
+            nearBar.set(1f - dist / (float) total, maybe ? 0xFF7A7A7A : type == 1 ? 0xFF5AA9E6 : type == 2 ? 0xFFF2C14E : type == 3 ? 0xFFB98AF0 : U.ACCENT);
             boolean belt = type == 1;
             nearSpeedBox.setVisibility(belt ? View.GONE : View.VISIBLE);
             nearSpeed.setText(String.valueOf(speed));
             nearSpeed.setTextColor(color);
-            nearDetect.setText(detect > 0 ? (type == 2 ? "إشارة · الرصد " : "الرصد ") + detect : "");
+            nearDetect.setText(detect > 0 ? (type == 2 ? "إشارة · الرصد " : type == 3 ? "ثابتة · الرصد " : "الرصد ") + detect : "");
             nearSign.set(road > 0 ? road : limit);
             near.setVisibility(View.VISIBLE);
             idle.setVisibility(View.GONE);
@@ -199,13 +205,13 @@ final class CamCard {
         idleDivider.setVisibility(hasNext && signOn ? View.VISIBLE : View.GONE);
         idleSpeedBox.setVisibility(signOn ? View.VISIBLE : View.GONE);
         idleSpeed.setText(String.valueOf(speed));
-        idleSpeed.setTextColor(limit <= 0 ? U.TEXT : over ? WARN : GOOD);
+        idleSpeed.setTextColor(limit <= 0 ? U.TEXT : overDetect ? BAD : over ? WARN : GOOD);
         String road = i.getStringExtra("road");
         idleRoad.setText(road == null || road.isEmpty() ? "" : road);
         idleSign.set(limit);
         idle.setVisibility(View.VISIBLE);
         near.setVisibility(View.GONE);
-        root.setBackground(edge(over ? WARN : EDGE, 60));
+        root.setBackground(edge(overDetect ? BAD : over ? WARN : EDGE, 60));
         root.setVisibility(View.VISIBLE);
         return true;
     }

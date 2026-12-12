@@ -37,13 +37,13 @@ public class App extends Application {
             @Override
             public void onActivityResumed(Activity a) {
                 resumed++;
-                CamService.ownScreen(true);
+                OverlayHost.ownScreen(true);
             }
 
             @Override
             public void onActivityPaused(Activity a) {
                 resumed = Math.max(0, resumed - 1);
-                CamService.ownScreen(false);
+                OverlayHost.ownScreen(false);
             }
 
             @Override

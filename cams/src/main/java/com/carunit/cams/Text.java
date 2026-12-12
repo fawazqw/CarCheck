@@ -177,6 +177,9 @@ final class Text {
             double v = nums.get(0);
             if (v >= 0 && v <= 360) return (int) Math.round(v) % 360;
         }
+        int[] pts = {0, 22, 45, 67, 90, 112, 135, 157, 180, 202, 225, 247, 270, 292, 315, 337};
+        String[] codes = {"n", "nne", "ne", "ene", "e", "ese", "se", "sse", "s", "ssw", "sw", "wsw", "w", "wnw", "nw", "nnw"};
+        for (int i = 0; i < codes.length; i++) if (n.equals(codes[i])) return pts[i];
         boolean north = n.contains("شمال") || n.equals("n") || n.startsWith("north") || n.equals("ne") || n.equals("nw");
         boolean south = n.contains("جنوب") || n.equals("s") || n.startsWith("south") || n.equals("se") || n.equals("sw");
         boolean east = n.contains("شرق") || n.equals("e") || n.endsWith("east") || n.equals("ne") || n.equals("se");
@@ -190,6 +193,26 @@ final class Text {
         if (south) return 180;
         if (west) return 270;
         return -1;
+    }
+
+    /** "الاتجاهين", "both", "كلا الاتجاهين" written in the direction column. */
+    static boolean bothWays(String raw) {
+        String n = norm(raw);
+        return n.contains("اتجاهين") || n.contains("both") || n.contains("twoway");
+    }
+
+    static boolean no(String raw) {
+        String n = norm(raw);
+        if (n.isEmpty()) return false;
+        return n.equals("0") || n.equals("لا") || n.equals("no") || n.equals("n") || n.equals("false")
+                || n.contains("اتجاهواحد") || n.contains("oneway") || raw.contains("✗") || raw.contains("✘");
+    }
+
+    /** شمال، شمال شرق، ... for a direction in degrees. */
+    static String compass(int deg) {
+        String[] n = {"شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب"};
+        int i = (int) Math.round(((deg % 360) + 360) % 360 / 45.0) % 8;
+        return n[i];
     }
 
     static boolean yes(String raw) {

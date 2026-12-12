@@ -99,8 +99,46 @@ final class U {
         return Math.round(v * unit);
     }
 
+    /**
+     * A TextView with room under the last line: Readex Pro's line box ends at 0.25 em below the
+     * baseline, but the dots under letters such as ي reach 0.47 em and were cut off.
+     */
+    static final class Txt extends TextView {
+        private int padBottom;
+        private int extra;
+
+        Txt(Context c) {
+            super(c);
+        }
+
+        private void room() {
+            int e = (int) Math.ceil(getTextSize() * 0.24f);
+            if (e == extra) return;
+            extra = e;
+            super.setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(), padBottom + extra);
+        }
+
+        @Override
+        public void setTextSize(int unit, float size) {
+            super.setTextSize(unit, size);
+            room();
+        }
+
+        @Override
+        public void setPadding(int l, int t, int r, int b) {
+            padBottom = b;
+            super.setPadding(l, t, r, b + extra);
+        }
+
+        @Override
+        public void setPaddingRelative(int s, int t, int e, int b) {
+            padBottom = b;
+            super.setPaddingRelative(s, t, e, b + extra);
+        }
+    }
+
     static TextView text(Context c, CharSequence s, float size, int color, int weight) {
-        TextView t = new TextView(c);
+        TextView t = new Txt(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(size));
         t.setTextColor(color);

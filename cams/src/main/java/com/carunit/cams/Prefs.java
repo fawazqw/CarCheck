@@ -19,7 +19,23 @@ final class Prefs {
     static final int ALERT_BUBBLE = 0;
     static final int ALERT_SIGN = 1;
 
-    private static final int[] DEFAULT_DIST = {1000, 300, 300};
+    /** Asking "was there a camera?" after a potential site. */
+    static final int ASK_NEVER = 0;
+    static final int ASK_ONCE = 1;
+    static final int ASK_ALWAYS = 2;
+
+    /** What shows while the launcher's home screen is in front. */
+    static final int HOME_BOTH = 0;
+    static final int HOME_CARD = 1;
+    static final int HOME_BUBBLE = 2;
+
+    /** The first-alert sound of a camera type. */
+    static final int SOUND_DEFAULT = 0;
+    static final int SOUND_TONE = 1;
+    static final int SOUND_FILE = 2;
+    static final int SOUND_NONE = 3;
+
+    private static final int[] DEFAULT_DIST = {1000, 300, 300, 1000};
 
     private Prefs() {}
 
@@ -44,11 +60,44 @@ final class Prefs {
     static int maybeMode(Context c) { return sp(c).getInt("maybe", MAYBE_QUIET); }
     static void setMaybeMode(Context c, int v) { put(c, "maybe", v); }
 
-    static int recheckDays(Context c) { return sp(c).getInt("recheck", 7); }
-    static void setRecheckDays(Context c, int v) { put(c, "recheck", v); }
+    /** Days before asking again whether a confirmed mobile camera is still there; 0 never. */
+    static int recheckDays(Context c) { return sp(c).getInt("recheck2", 7); }
+    static void setRecheckDays(Context c, int v) { put(c, "recheck2", v); }
 
-    static boolean askMaybe(Context c) { return sp(c).getBoolean("askMaybe", true); }
-    static void setAskMaybe(Context c, boolean v) { put(c, "askMaybe", v); }
+    static int askMode(Context c) { return sp(c).getInt("askMode", ASK_NEVER); }
+    static void setAskMode(Context c, int v) { put(c, "askMode", v); }
+
+    /** Metres a passed speed point keeps its limit, and how near the next one must be to take over. */
+    static int limitHold(Context c) { return sp(c).getInt("limitHold", 2000); }
+    static void setLimitHold(Context c, int v) { put(c, "limitHold", v); }
+
+    static int limitSwitch(Context c) { return sp(c).getInt("limitSwitch", 3000); }
+    static void setLimitSwitch(Context c, int v) { put(c, "limitSwitch", v); }
+
+    /** When a potential site may be asked about again (per site), and when the last question was. */
+    static long noAskUntil(Context c, String id) {
+        return c.getSharedPreferences("asked", Context.MODE_PRIVATE).getLong(id, 0L);
+    }
+
+    static void setNoAskUntil(Context c, String id, long t) {
+        c.getSharedPreferences("asked", Context.MODE_PRIVATE).edit().putLong(id, t).apply();
+    }
+
+    static long lastAsk(Context c) { return sp(c).getLong("lastAsk", 0L); }
+    static void setLastAsk(Context c, long t) { sp(c).edit().putLong("lastAsk", t).apply(); }
+
+    /** A site added by hand watches: the way I drive, the other way, or both. */
+    static final int DIR_MINE = 0;
+    static final int DIR_OPPOSITE = 1;
+    static final int DIR_BOTH = 2;
+
+    static int soundKind(Context c, int type) { return sp(c).getInt("snd" + type, SOUND_DEFAULT); }
+    static String soundUri(Context c, int type) { return sp(c).getString("sndUri" + type, null); }
+    static String soundName(Context c, int type) { return sp(c).getString("sndName" + type, ""); }
+
+    static void setSound(Context c, int type, int kind, String uri, String name) {
+        sp(c).edit().putInt("snd" + type, kind).putString("sndUri" + type, uri).putString("sndName" + type, name).apply();
+    }
 
     static int shape(Context c) { return sp(c).getInt("shape", SHAPE_RING); }
     static void setShape(Context c, int v) { put(c, "shape", v); }
@@ -67,14 +116,11 @@ final class Prefs {
     static int signScope(Context c) { return sp(c).getInt("scope", SCOPE_ALL); }
     static void setSignScope(Context c, int v) { put(c, "scope", v); }
 
-    static boolean overBeep(Context c) { return sp(c).getBoolean("overBeep", true); }
-    static void setOverBeep(Context c, boolean v) { put(c, "overBeep", v); }
+    static boolean overBeep(Context c) { return sp(c).getBoolean("overBeep2", false); }
+    static void setOverBeep(Context c, boolean v) { put(c, "overBeep2", v); }
 
     static boolean sounds(Context c) { return sp(c).getBoolean("sounds", true); }
     static void setSounds(Context c, boolean v) { put(c, "sounds", v); }
-
-    static int detectPct(Context c) { return sp(c).getInt("pct", 10); }
-    static void setDetectPct(Context c, int v) { put(c, "pct", v); }
 
     static int anchorX(Context c) { return sp(c).getInt("ax", -1); }
     static int anchorY(Context c) { return sp(c).getInt("ay", -1); }
@@ -121,12 +167,21 @@ final class Prefs {
         return sp(c).getString("lastAlert", null);
     }
 
-    /** Show the bubble on the launcher's home screen too (its camera card counts down as well). */
-    static boolean bubbleOnHome(Context c) {
-        return sp(c).getBoolean("bubbleOnHome", true);
+    /** On the launcher's home screen: its camera card and the bubble, the card only, or the bubble only. */
+    static int homeMode(Context c) {
+        return sp(c).getInt("homeMode", HOME_BOTH);
     }
 
-    static void setBubbleOnHome(Context c, boolean v) {
-        sp(c).edit().putBoolean("bubbleOnHome", v).apply();
+    static void setHomeMode(Context c, int v) {
+        sp(c).edit().putInt("homeMode", v).apply();
+    }
+
+    /** The last time the launcher said its home screen came to the front or left it. */
+    static boolean homeShown(Context c) {
+        return sp(c).getBoolean("homeShown", false);
+    }
+
+    static void setHomeShown(Context c, boolean v) {
+        sp(c).edit().putBoolean("homeShown", v).apply();
     }
 }

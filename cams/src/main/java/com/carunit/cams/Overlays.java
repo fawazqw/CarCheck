@@ -43,6 +43,8 @@ final class Overlays {
                 return "موقع " + s.id + " · حزام وجوال";
             case Site.SIGNAL:
                 return "موقع " + s.id + " · إشارة";
+            case Site.FIXED:
+                return "موقع " + s.id + " · سرعة ثابتة";
             default:
                 return "موقع " + s.id + " · سرعة · " + (s.potential() ? "محتمل" : "مؤكد");
         }
@@ -520,7 +522,7 @@ final class Overlays {
         void set(Engine.Live l, Engine.Alert a) {
             setText(speed, String.valueOf(Math.round(l.kmh)));
             boolean unknown = l.limit <= 0;
-            speed.setTextColor(unknown ? U.TEXT : l.over ? U.WARN : U.GOOD);
+            speed.setTextColor(unknown ? U.TEXT : l.overDetect ? U.BAD : l.over ? U.WARN : U.GOOD);
             setText(road, l.road == null || l.road.isEmpty() ? "طريق بدون اسم" : l.road);
             if (a != null) {
                 boolean belt = a.site.type == Site.BELT;
@@ -528,7 +530,7 @@ final class Overlays {
                 setText(camDist, distNumber(a.dist));
                 setText(camUnit, distUnit(a.dist));
                 setText(camLabel, belt ? "حزام وجوال" : a.site.type == Site.SIGNAL ? "إشارة · الرصد " + a.detect
-                        : (a.maybe ? "محتمل" : "الرصد " + (a.detect > 0 ? a.detect : "—")));
+                        : (a.maybe ? "محتمل" : (a.site.type == Site.FIXED ? "ثابتة · " : "") + "الرصد " + (a.detect > 0 ? a.detect : "—")));
                 cam.setVisibility(View.VISIBLE);
                 camLine.setVisibility(View.VISIBLE);
                 // The sign shows the limit at the camera.
@@ -539,7 +541,7 @@ final class Overlays {
                 cam.setVisibility(View.GONE);
                 camLine.setVisibility(View.GONE);
                 sign.set(l.limit);
-                paintEdge(l.over ? U.WARN : EDGE);
+                paintEdge(l.overDetect ? U.BAD : l.over ? U.WARN : EDGE);
                 root.setContentDescription("حد السرعة");
             }
         }

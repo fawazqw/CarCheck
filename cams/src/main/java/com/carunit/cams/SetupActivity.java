@@ -17,7 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** The steps that make the app work: the overlay service, location, the sites file. */
+/** The steps that make the app work: showing over other apps, location, the sites file. */
 public class SetupActivity extends Activity {
     private static final int REQ_LOC = 21;
     private static final int REQ_BG = 22;
@@ -43,7 +43,7 @@ public class SetupActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
-        Tracker.start(this);
+        Tracker.start(this, true);
     }
 
     @Override
@@ -67,15 +67,36 @@ public class SetupActivity extends Activity {
     private void refresh() {
         steps.removeAllViews();
         String why = Prefs.overlayError(this);
-        steps.addView(step("خدمة التنبيهات",
-                "من «إمكانية الوصول» فعّل «الكاميرات: التنبيهات». هي اللي ترسم الفقاعة ولوحة السرعة فوق قوقل ماب وأي تطبيق، وتعرف بس اسم التطبيق اللي قدامك."
+        boolean draw = OverlayHost.canDraw(this);
+        OverlayHost host = OverlayHost.instance;
+        boolean shown = host != null && why == null;
+        steps.addView(step("الظهور فوق التطبيقات",
+                "اسمح لـ«الكاميرات» بالظهور فوق التطبيقات. منها تطلع الفقاعة ولوحة السرعة فوق قوقل ماب وأي تطبيق، وتبقى مسموحة بعد ما تطفي السيارة وتشغلها."
                         + (why != null ? "\nآخر مرة ما قدرت تعرض النافذة: " + why : ""),
-                serviceOn() && why == null, "تفعيل", new Runnable() {
+                draw && (host == null || !host.viaAccessibility) && why == null, "سماح", new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!openOverlaySettings()) {
+                            Screen.toast(SetupActivity.this, "مسجلك ما يفتح هالإعداد، فعّل «خدمة التنبيهات» تحت بدالها");
+                        }
+                    }
+                }, false), lp());
+        boolean a11y = serviceOn();
+        steps.addView(step(draw ? "خدمة التنبيهات (اختياري)" : "خدمة التنبيهات",
+                draw ? "ما تحتاجها ما دام «الظهور فوق التطبيقات» مسموح. إذا فعّلتها من «إمكانية الوصول» يعرف التطبيق اسم التطبيق اللي قدامك بس."
+                        : "إذا مسجلك ما يسمح بـ«الظهور فوق التطبيقات»: فعّل «الكاميرات: التنبيهات» من «إمكانية الوصول». بعض المسجلات تطفيها لما تطفي السيارة، فارجع هنا وفعّلها."
+                        + (a11y && !CamService.connected ? "\nالخدمة مفعّلة بس مو شغالة، اطفها وشغلها من جديد." : ""),
+                a11y && CamService.connected, "تفعيل", new Runnable() {
                     @Override
                     public void run() {
                         open(Settings.ACTION_ACCESSIBILITY_SETTINGS, null);
                     }
-                }, false), lp());
+                }, draw), lp());
+        if (!shown && !draw && !a11y) {
+            TextView warn = U.text(this, "الخدمة مطفية: التنبيهات ما تطلع فوق التطبيقات. اضغط «سماح» فوق.", 15, U.BAD, U.W_MEDIUM);
+            warn.setSingleLine(false);
+            steps.addView(warn, U.m(U.matchWrap(), 4, 0, 4, 10));
+        }
         boolean fine = has(Manifest.permission.ACCESS_FINE_LOCATION);
         steps.addView(step("الموقع", "عشان يعرف وين أنت ومن أي اتجاه جاي. الموقع ما يطلع من الجهاز.",
                 fine, "سماح", new Runnable() {
@@ -133,6 +154,20 @@ public class SetupActivity extends Activity {
             return list != null && list.contains(getPackageName() + "/");
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    private boolean openOverlaySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            return true;
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                return true;
+            } catch (Throwable t2) {
+                return false;
+            }
         }
     }
 

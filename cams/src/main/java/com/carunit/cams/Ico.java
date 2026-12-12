@@ -27,7 +27,11 @@ final class Ico extends View {
     static final int MUTE = 15;
     static final int BELL = 16;
     static final int MAP = 17;
-    private static final int COUNT = 18;
+    static final int FIXED = 18;
+    static final int LIMIT = 19;
+    static final int ARROW = 20;
+    static final int PLAY = 21;
+    private static final int COUNT = 22;
 
     private static final Path[] CACHE = new Path[COUNT];
 
@@ -56,7 +60,18 @@ final class Ico extends View {
     }
 
     static int forType(int type) {
-        return type == Site.BELT ? BELT : type == Site.SIGNAL ? SIGNAL : CAM;
+        switch (type) {
+            case Site.BELT:
+                return BELT;
+            case Site.SIGNAL:
+                return SIGNAL;
+            case Site.FIXED:
+                return FIXED;
+            case Site.LIMIT:
+                return LIMIT;
+            default:
+                return CAM;
+        }
     }
 
     @Override
@@ -212,6 +227,34 @@ final class Ico extends View {
                 p.close();
                 line(p, 9, 4, 9, 18);
                 line(p, 15, 6, 15, 20);
+                break;
+            case FIXED:
+                // A camera on a pole.
+                p.addRoundRect(new RectF(3, 4, 15, 12.5f), 2, 2, Path.Direction.CW);
+                p.addCircle(8.5f, 8.25f, 2.1f, Path.Direction.CW);
+                p.moveTo(15, 6.5f);
+                p.lineTo(20, 4.5f);
+                p.lineTo(20, 12);
+                p.lineTo(15, 10);
+                line(p, 9, 12.5f, 9, 21);
+                line(p, 5.5f, 21, 12.5f, 21);
+                break;
+            case LIMIT:
+                p.addCircle(12, 12, 9, Path.Direction.CW);
+                p.addCircle(12, 12, 5.5f, Path.Direction.CW);
+                break;
+            case ARROW:
+                p.moveTo(12, 3);
+                p.lineTo(18, 11);
+                p.moveTo(12, 3);
+                p.lineTo(6, 11);
+                line(p, 12, 3, 12, 21);
+                break;
+            case PLAY:
+                p.moveTo(8, 5);
+                p.lineTo(19, 12);
+                p.lineTo(8, 19);
+                p.close();
                 break;
             case CLOSE:
             default:

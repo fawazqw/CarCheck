@@ -125,6 +125,7 @@ final class Import {
                         }
                         if (s.skipped > 0) b.append("\nتجاهلت ").append(s.skipped).append(" صف إحداثيته ناقصة أو غلط.");
                         if (s.unknownConfirms > 0) b.append("\n").append(s.unknownConfirms).append(" رقم في «المؤكدة» مو موجود في المواقع.");
+                        if (s.noDirection > 0) b.append("\n").append(s.noDirection).append(" موقع مكتوب «اتجاهين: لا» بدون اتجاه، خليته يراقب الاتجاهين.");
                         msg = b.toString();
                     }
                 } catch (Xlsx.OldFormat e) {
@@ -238,7 +239,7 @@ final class Import {
                 String msg;
                 try {
                     StringBuilder b = new StringBuilder("﻿");
-                    b.append("رقم الموقع,الإحداثية,النوع,سرعة الطريق,سرعة الرصد,الاتجاه,الحالة,تاريخ التأكيد,ملاحظة\n");
+                    b.append("رقم الموقع,الإحداثية,النوع,سرعة الطريق,سرعة الرصد,الاتجاه,اتجاهين,الحالة,تاريخ التأكيد,ملاحظة\n");
                     java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
                     for (Site s : sites) {
                         b.append(csv(s.id)).append(',')
@@ -247,7 +248,8 @@ final class Import {
                                 .append(s.road > 0 ? s.road : "").append(',')
                                 .append(s.detect > 0 ? s.detect : "").append(',')
                                 .append(s.bearing >= 0 ? s.bearing : "").append(',')
-                                .append(s.type == Site.SPEED ? (s.status == Site.CONFIRMED ? "مؤكد" : "محتمل") : "ثابتة").append(',')
+                                .append(s.bearing == Site.BOTH ? "نعم" : s.bearing >= 0 ? "لا" : "").append(',')
+                                .append(s.type == Site.SPEED ? (s.status == Site.CONFIRMED ? "مؤكد" : "محتمل") : s.type == Site.LIMIT ? "" : "ثابتة").append(',')
                                 .append(s.confirmedAt > 0 && s.status == Site.CONFIRMED ? df.format(new java.util.Date(s.confirmedAt)) : "").append(',')
                                 .append(csv(s.note)).append('\n');
                     }

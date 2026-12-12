@@ -119,7 +119,18 @@ public class DriveActivity extends Activity implements Core.Watcher {
                 }
                 SiteDialog.show(DriveActivity.this, null, l.lat, l.lng, l.moving ? Math.round(l.heading) : -1);
             }
-        }), new LinearLayout.LayoutParams(0, U.u(51), 1f));
+        }), new LinearLayout.LayoutParams(0, U.u(51), 1.25f));
+        btns.addView(Screen.button(this, -1, "حد هذا الطريق", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Engine.Live l = core.live();
+                if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
+                    Screen.toast(DriveActivity.this, "ما فيه إشارة GPS الحين");
+                    return;
+                }
+                SiteDialog.quickLimit(DriveActivity.this, l.lat, l.lng, Math.round(l.heading), l.limit);
+            }
+        }), U.m(new LinearLayout.LayoutParams(0, U.u(51), 1.25f), 8, 0, 0, 0));
         btns.addView(Screen.button(this, -1, "خروج", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -141,6 +152,10 @@ public class DriveActivity extends Activity implements Core.Watcher {
             status.setText("حد السرعة غير معروف هنا");
             status.setTextColor(U.TEXT2);
             speed.setTextColor(U.TEXT);
+        } else if (l.overDetect) {
+            status.setText("فوق سرعة الرصد");
+            status.setTextColor(U.BAD);
+            speed.setTextColor(U.BAD);
         } else if (l.over) {
             status.setText("فوق حد الطريق");
             status.setTextColor(U.WARN);
@@ -163,7 +178,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
     private void fillUpcoming(final Engine.Live l) {
         List<Site> ahead = new ArrayList<>();
         for (Site s : core.store.near(l.lat, l.lng, 10_000)) {
-            if (!Prefs.typeOn(this, s.type)) continue;
+            if (!s.camera() || !Prefs.typeOn(this, s.type)) continue;
             double ang = Geo.diff(Geo.bearing(l.lat, l.lng, s.lat, s.lng), l.heading);
             boolean same = l.roadKey != null && l.roadKey.equals(s.roadKey);
             if (ang > (same ? 75 : 35)) continue;
@@ -195,9 +210,10 @@ public class DriveActivity extends Activity implements Core.Watcher {
             LinearLayout col = U.col(this);
             col.addView(U.text(this, "موقع " + s.id, first ? 16 : 14.5f, U.TEXT, U.W_MEDIUM), U.wrap());
             String sub;
-            int det = s.detectSpeed(Prefs.detectPct(this));
+            int det = s.detectSpeed();
             if (s.type == Site.BELT) sub = "حزام وجوال";
             else if (s.type == Site.SIGNAL) sub = "إشارة · الرصد " + det;
+            else if (s.type == Site.FIXED) sub = "ثابتة · الرصد " + (det > 0 ? det : "—");
             else sub = "الرصد " + (det > 0 ? det : "—") + (s.potential() ? " · محتمل" : " · مؤكد");
             col.addView(U.text(this, sub, 13, U.TEXT3, U.W_REGULAR), U.wrap());
             r.addView(col, U.m(new LinearLayout.LayoutParams(0, WRAP, 1f), 10, 0, 8, 0));

@@ -25,21 +25,23 @@ final class Engine {
     }
 
     interface Out {
-        void sound(int kind);
+        /** kind is one of SOUND_*; type is the camera type for SOUND_START, else -1. */
+        void sound(int kind, int type);
 
         /** A speed site was just passed: ask about it when it is potential, or confirmed but stale. */
         void passed(Site s, boolean stale);
     }
 
     static final class Config {
-        final boolean[] on = {true, true, true};
-        final int[] dist = {1000, 300, 300};
+        final boolean[] on = {true, true, true, true};
+        final int[] dist = {1000, 300, 300, 1000};
         int maybeMode = Prefs.MAYBE_QUIET;
-        int pct = 10;
+        /** 0: never ask whether a confirmed mobile camera is still there. */
         int recheckDays = 7;
-        boolean askMaybe = true;
-        boolean overBeep = true;
+        boolean overBeep = false;
         boolean sounds = true;
+        int limitHold = 2000;
+        int limitSwitch = 3000;
     }
 
     /** The camera being approached. */
@@ -68,6 +70,8 @@ final class Engine {
         String road = "";
         String roadKey;
         boolean over;
+        /** At or over the detection speed for the road's limit, camera or not. */
+        boolean overDetect;
         Alert alert;
         Site next;
         int nextDist = -1;
@@ -94,6 +98,9 @@ final class Engine {
 
     private long overSince;
     private long lastOverBeep = -1_000_000L;
+
+    private int lastLimit;
+    private String lastLimitRoad;
 
     private long nextAt;
     private Site next;
@@ -144,24 +151,13 @@ final class Engine {
             }
         }
 
-        // Its limit: the road speed of the nearest site on the same road.
-        int limit = 0;
-        if (roadKey != null) {
-            double best = 20_000;
-            for (Site s : sites.onRoad(roadKey)) {
-                if (s.road <= 0) continue;
-                double d = Geo.dist(lat, lng, s.lat, s.lng);
-                if (d < best) {
-                    best = d;
-                    limit = s.road;
-                }
-            }
-        }
+        int limit = roadLimit(lat, lng, headingOk && kmh >= 8, sites, cfg);
         boolean over = limit > 0 && kmh >= limit + 1;
+        boolean overDetect = limit > 0 && kmh >= Site.detectFor(limit);
 
         // The camera ahead.
         double maxDist = 0;
-        for (int t = 0; t < 3; t++) if (cfg.on[t]) maxDist = Math.max(maxDist, cfg.dist[t]);
+        for (int t = 0; t < Site.CAM_TYPES; t++) if (cfg.on[t]) maxDist = Math.max(maxDist, cfg.dist[t]);
         Site best = null;
         double bestD = Double.MAX_VALUE;
         if (maxDist > 0 && headingOk) {
@@ -193,8 +189,8 @@ final class Engine {
                     Site done = cur;
                     cur = null;
                     if (passed && done.type == Site.SPEED) {
-                        boolean stale = done.status == Site.CONFIRMED && now - done.confirmedAt > cfg.recheckDays * DAY;
-                        if ((done.potential() && cfg.askMaybe) || stale) out.passed(done, stale);
+                        boolean stale = stale(done, now, cfg);
+                        if (done.potential() || stale) out.passed(done, stale);
                     }
                     if (best != null && best.id.equals(done.id)) best = null;
                 }
@@ -207,7 +203,7 @@ final class Engine {
             curHalf = false;
             curMuted = false;
             lastUrgent = 0;
-            if (loud(cur, cfg)) out.sound(SOUND_START);
+            if (loud(cur, cfg)) out.sound(SOUND_START, cur.type);
         }
 
         Alert a = null;
@@ -218,19 +214,19 @@ final class Engine {
             a.dist = (int) Math.round(d);
             a.total = cfg.dist[cur.type];
             a.road = cur.road;
-            a.detect = cur.detectSpeed(cfg.pct);
+            a.detect = cur.detectSpeed();
             a.level = level(cur.type, kmh, a.road, a.detect);
             a.maybe = cur.potential();
-            a.stale = cur.type == Site.SPEED && cur.status == Site.CONFIRMED && now - cur.confirmedAt > cfg.recheckDays * DAY;
+            a.stale = stale(cur, now, cfg);
             a.muted = curMuted;
             boolean loud = loud(cur, cfg);
             if (!curHalf && d <= a.total * 0.4) {
                 curHalf = true;
-                if (loud) out.sound(SOUND_NEAR);
+                if (loud) out.sound(SOUND_NEAR, -1);
             }
             if (a.level == BAD && loud && d <= a.total * 0.7 && now - lastUrgent >= 4000) {
                 lastUrgent = now;
-                out.sound(SOUND_URGENT);
+                out.sound(SOUND_URGENT, -1);
             }
         }
 
@@ -239,7 +235,7 @@ final class Engine {
             if (overSince == 0) overSince = now;
             if (a == null && cfg.overBeep && cfg.sounds && now - overSince >= 3000 && now - lastOverBeep >= 30_000L) {
                 lastOverBeep = now;
-                out.sound(SOUND_OVER);
+                out.sound(SOUND_OVER, -1);
             }
         } else {
             overSince = 0;
@@ -280,6 +276,7 @@ final class Engine {
         l.road = roadName == null ? "" : roadName;
         l.roadKey = roadKey;
         l.over = over;
+        l.overDetect = overDetect;
         l.alert = a;
         l.next = next == null ? null : next.copy();
         l.nextDist = nextDist;
@@ -295,8 +292,71 @@ final class Engine {
         return ang <= 30 && lateral <= 50;
     }
 
+    static boolean stale(Site s, long now, Config cfg) {
+        return s.type == Site.SPEED && s.status == Site.CONFIRMED && cfg.recheckDays > 0
+                && now - s.confirmedAt > cfg.recheckDays * DAY;
+    }
+
+    /**
+     * The road's limit from the speed points (cameras with a road speed, and limit points) on the
+     * same road that watch the way the car goes: a passed point holds for limitHold metres, the next
+     * one takes over once it is within limitSwitch (the lower wins when both apply); otherwise the
+     * next one ahead; with none ahead the last limit stays.
+     */
+    private int roadLimit(double lat, double lng, boolean useHeading, Sites sites, Config cfg) {
+        if (roadKey == null) {
+            lastLimit = 0;
+            lastLimitRoad = null;
+            return 0;
+        }
+        if (!roadKey.equals(lastLimitRoad)) {
+            lastLimit = 0;
+            lastLimitRoad = roadKey;
+        }
+        double behindD = Double.MAX_VALUE;
+        int behind = 0;
+        double aheadD = Double.MAX_VALUE;
+        int ahead = 0;
+        for (Site s : sites.onRoad(roadKey)) {
+            if (s.road <= 0) continue;
+            double d = Geo.dist(lat, lng, s.lat, s.lng);
+            if (d > 20_000) continue;
+            int wb = s.watchBearing();
+            if (useHeading && wb >= 0 && Geo.diff(heading, wb) > 60) continue;
+            boolean isAhead;
+            if (!useHeading) isAhead = false;
+            else if (d < 25) isAhead = false;
+            else isAhead = Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading) <= 80;
+            if (isAhead) {
+                if (d < aheadD) {
+                    aheadD = d;
+                    ahead = s.road;
+                }
+            } else if (d < behindD) {
+                behindD = d;
+                behind = s.road;
+            }
+        }
+        int limit = 0;
+        if (!useHeading) {
+            // Stopped or no direction: keep what we had, else the nearest point.
+            limit = lastLimit > 0 ? lastLimit : behind > 0 ? behind : ahead;
+        } else {
+            boolean hold = behind > 0 && behindD <= cfg.limitHold;
+            boolean take = ahead > 0 && aheadD <= cfg.limitSwitch;
+            if (hold && take) limit = Math.min(behind, ahead);
+            else if (hold) limit = behind;
+            else if (take) limit = ahead;
+            else if (ahead > 0) limit = ahead;
+            else if (lastLimit > 0) limit = lastLimit;
+            else limit = behind;
+        }
+        if (limit > 0) lastLimit = limit;
+        return limit;
+    }
+
     private static boolean usable(Site s, Config cfg) {
-        if (s.type < 0 || s.type > 2 || !cfg.on[s.type] || s.muted) return false;
+        if (!s.camera() || !cfg.on[s.type] || s.muted) return false;
         return !(s.potential() && cfg.maybeMode == Prefs.MAYBE_OFF);
     }
 
@@ -306,7 +366,7 @@ final class Engine {
     }
 
     static int level(int type, float kmh, int road, int detect) {
-        if (type == Site.BELT) return OK;
+        if (type == Site.BELT || type == Site.LIMIT) return OK;
         if (detect > 0 && kmh >= detect) return BAD;
         if (road > 0 && kmh > road) return WARN;
         return OK;
