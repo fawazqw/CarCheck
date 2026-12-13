@@ -188,6 +188,7 @@ public class HomeActivity extends Activity {
         DimHost.startWithPermission(this);
         boolean cams = installed(CamCard.CAMS);
         if (cams) {
+            bindCams(getApplicationContext());
             tellCams(true);
             wakeCams();
         }
@@ -218,6 +219,35 @@ public class HomeActivity extends Activity {
             sendBroadcast(i, CamCard.PERMISSION);
         } catch (Throwable ignored) {
             // the cameras app is not there
+        }
+    }
+
+    private static boolean camsBound;
+
+    private static final android.content.ServiceConnection CAMS_LINK = new android.content.ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName n, android.os.IBinder b) {
+            // nothing to call: being bound keeps the cameras app running
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName n) {
+            // Android binds it again when it comes back
+        }
+    };
+
+    /**
+     * Stays bound to the cameras app while the launcher runs: the unit then leaves it running, and
+     * Android starts it again (with its location service) if it is closed.
+     */
+    static void bindCams(Context app) {
+        if (camsBound) return;
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".Link"));
+            camsBound = app.bindService(i, CAMS_LINK, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
+        } catch (Throwable ignored) {
+            camsBound = false;
         }
     }
 

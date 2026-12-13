@@ -1,0 +1,26 @@
+package com.carunit.cams;
+
+import android.app.Service;
+import android.content.Intent;
+import android.os.Binder;
+import android.os.IBinder;
+
+/**
+ * The launcher stays bound to this while it runs: the unit then keeps the app alive (and Android
+ * brings it back if it is closed), and the location service is started with it.
+ */
+public class Link extends Service {
+    private final IBinder binder = new Binder();
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Tracker.start(this, true);
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        Tracker.start(this, true);
+        return binder;
+    }
+}

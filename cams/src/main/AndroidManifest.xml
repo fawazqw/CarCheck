@@ -97,6 +97,11 @@
             android:permission="com.carunit.permission.SHARED"
             android:foregroundServiceType="location" />
 
+        <service
+            android:name=".Link"
+            android:exported="true"
+            android:permission="com.carunit.permission.SHARED" />
+
         <receiver
             android:name=".HomeShown"
             android:exported="true"

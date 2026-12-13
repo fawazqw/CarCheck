@@ -44,6 +44,46 @@ public class SetupActivity extends Activity {
         super.onResume();
         refresh();
         Tracker.start(this, true);
+        gpsHandler.removeCallbacks(gpsTick);
+        gpsHandler.post(gpsTick);
+    }
+
+    @Override
+    protected void onPause() {
+        gpsHandler.removeCallbacks(gpsTick);
+        super.onPause();
+    }
+
+    private final android.os.Handler gpsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private TextView gpsLine;
+
+    /** A live line on what the receiver does: shows when the position stopped coming or got stuck. */
+    private final Runnable gpsTick = new Runnable() {
+        @Override
+        public void run() {
+            if (gpsLine != null) gpsLine.setText(gpsText());
+            gpsHandler.postDelayed(this, 1000L);
+        }
+    };
+
+    private static String ago(long ms) {
+        long s = ms / 1000;
+        if (s < 60) return s + " ث";
+        if (s < 3600) return (s / 60) + " د";
+        return (s / 3600) + " س";
+    }
+
+    private String gpsText() {
+        if (!Tracker.running) return "GPS: خدمة الموقع واقفة";
+        long now = android.os.SystemClock.elapsedRealtime();
+        StringBuilder b = new StringBuilder("GPS: آخر قراءة قبل ").append(ago(now - Tracker.lastCallback));
+        if (Tracker.lastSpeed >= 0) b.append(" · سرعة المستقبل ").append(Math.round(Tracker.lastSpeed));
+        b.append(" · آخر حركة قبل ").append(Tracker.lastMove == 0 ? "—" : ago(now - Tracker.lastMove));
+        if (Tracker.restarts > 0) {
+            b.append("\nأعدت تشغيل GPS ").append(Tracker.restarts).append(" مرة، آخرها قبل ")
+                    .append(ago(now - Tracker.lastRestart)).append(" (").append(Tracker.lastWhy).append(")");
+        }
+        return b.toString();
     }
 
     @Override
@@ -118,6 +158,9 @@ public class SetupActivity extends Activity {
                         }
                     }, false), lp());
         }
+        gpsLine = U.text(this, gpsText(), 14, U.TEXT2, U.W_REGULAR);
+        gpsLine.setSingleLine(false);
+        steps.addView(gpsLine, U.m(U.matchWrap(), 6, 0, 6, 12));
         int n = Core.get(this).store.count();
         steps.addView(step("ملف المواقع", n > 0 ? "فيه " + n + " موقع. تقدر ترفع الملف من جديد متى ما تحدّث." : "ارفع ملف الإكسل حق المواقع (xlsx أو csv).",
                 n > 0, n > 0 ? "تحديث" : "استيراد", new Runnable() {

@@ -11,6 +11,10 @@ public class HomeShown extends BroadcastReceiver {
         boolean shown = i.getBooleanExtra("shown", false);
         Prefs.setHomeShown(c, shown);
         OverlayHost.homeChanged(shown);
-        if (shown) Shared.toHome(c, Core.get(c).live());
+        if (shown) {
+            Shared.toHome(c, Core.get(c).live());
+            if (Tracker.running) Tracker.nudge();
+            else Tracker.start(c, true);
+        }
     }
 }

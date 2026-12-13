@@ -14,12 +14,29 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.SystemClock;
+import android.os.Handler;
 import android.os.Looper;
 
 /** Keeps GPS fixes coming once a second while the unit is on, and hands them to the engine. */
 public class Tracker extends Service implements LocationListener {
     private static final String CHANNEL = "tracking";
     static volatile boolean running;
+
+    // What the receiver did lately, for the setup screen.
+    static volatile long lastCallback;
+    static volatile long lastMove;
+    static volatile float lastSpeed = -1f;
+    static volatile int restarts;
+    static volatile long lastRestart;
+    static volatile String lastWhy = "";
+
+    private static Tracker self;
+    private final Handler watch = new Handler(Looper.getMainLooper());
+    private long lastNanos;
+    private double lastLat = 999;
+    private double lastLng = 999;
+    private int sameCount;
 
     private LocationManager lm;
 
@@ -46,12 +63,57 @@ public class Tracker extends Service implements LocationListener {
         super.onCreate();
         startForeground(1, notification());
         running = true;
+        self = this;
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
         } catch (SecurityException | IllegalArgumentException e) {
             stopSelf();
+            return;
         }
+        lastCallback = SystemClock.elapsedRealtime();
+        watch.postDelayed(watchdog, 10_000L);
+    }
+
+    /**
+     * Some units keep handing a listener the same old position (speed 0) after they wake up, or
+     * stop calling it at all; asking the receiver again brings the live position back.
+     */
+    private final Runnable watchdog = new Runnable() {
+        @Override
+        public void run() {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastCallback > 20_000L) restart("ما وصلت قراءات من GPS");
+            watch.postDelayed(this, 10_000L);
+        }
+    };
+
+    private void restart(String why) {
+        if (lm == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRestart < 15_000L) return;
+        lastRestart = now;
+        restarts++;
+        lastWhy = why;
+        lastCallback = now;
+        sameCount = 0;
+        try {
+            lm.removeUpdates(this);
+        } catch (Throwable ignored) {
+            // not registered
+        }
+        try {
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
+        } catch (Throwable ignored) {
+            // tried again by the watchdog
+        }
+    }
+
+    /** The launcher's home screen came up (the car was likely just switched on): wake the receiver if it is quiet. */
+    static void nudge() {
+        Tracker t = self;
+        if (t == null) return;
+        if (SystemClock.elapsedRealtime() - lastMove > 10_000L) t.restart("تشغيل السيارة");
     }
 
     @Override
@@ -63,6 +125,8 @@ public class Tracker extends Service implements LocationListener {
     @Override
     public void onDestroy() {
         running = false;
+        if (self == this) self = null;
+        watch.removeCallbacksAndMessages(null);
         OverlayHost.serviceGone(this);
         try {
             if (lm != null) lm.removeUpdates(this);
@@ -79,7 +143,22 @@ public class Tracker extends Service implements LocationListener {
 
     @Override
     public void onLocationChanged(Location location) {
-        if (location != null) Core.get(this).onFix(location);
+        if (location == null) return;
+        long now = SystemClock.elapsedRealtime();
+        lastCallback = now;
+        lastSpeed = location.hasSpeed() ? location.getSpeed() * 3.6f : -1f;
+        // The same reading again (same fix time, or the very same spot without speed for a minute): stale.
+        long nanos = location.getElapsedRealtimeNanos();
+        boolean sameFix = nanos != 0 && nanos == lastNanos;
+        boolean sameSpot = location.getLatitude() == lastLat && location.getLongitude() == lastLng;
+        lastNanos = nanos;
+        lastLat = location.getLatitude();
+        lastLng = location.getLongitude();
+        if (!sameSpot || location.getSpeed() > 0.5f) lastMove = now;
+        sameCount = sameFix || (sameSpot && location.getSpeed() <= 0.5f) ? sameCount + 1 : 0;
+        if (sameFix && sameCount >= 5) restart("قراءة GPS ما تتغير");
+        else if (sameCount >= 60) restart("الموقع ثابت دقيقة كاملة");
+        Core.get(this).onFix(location);
     }
 
     @Override
