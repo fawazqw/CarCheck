@@ -9,7 +9,9 @@ public class HomeShown extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         boolean shown = i.getBooleanExtra("shown", false);
+        boolean was = Prefs.homeShown(c);
         Prefs.setHomeShown(c, shown);
+        if (shown == was && OverlayHost.instance != null && Tracker.running) return;
         OverlayHost.homeChanged(shown);
         if (shown) {
             Shared.toHome(c, Core.get(c).live());

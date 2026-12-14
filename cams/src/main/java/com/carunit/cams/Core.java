@@ -187,8 +187,10 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
             @Override
             public void run() {
                 for (Watcher w : watchers) w.onLive(out);
-                // No windows running: the launcher's card still gets the speed and the camera ahead.
-                if (OverlayHost.instance == null && Prefs.homeShown(app)) Shared.toHome(app, out);
+                // Always to the launcher: its card listens only while its home screen shows, so it
+                // never depends on having heard when the home screen came up (that word could be
+                // missed when the unit starts, and the card stayed hidden).
+                Shared.toHome(app, out);
             }
         });
     }

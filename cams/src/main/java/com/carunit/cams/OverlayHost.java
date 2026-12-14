@@ -238,7 +238,6 @@ final class OverlayHost implements Core.Watcher {
     @Override
     public void onLive(Engine.Live l) {
         refresh();
-        if (onCarHome()) Shared.toHome(ctx, l);
     }
 
     @Override
@@ -374,7 +373,7 @@ final class OverlayHost implements Core.Watcher {
     /** The launcher's home screen is in front: from the launcher itself, else from the accessibility service. */
     private boolean onCarHome() {
         if (knowFg) return CamService.CARHOME.equals(fgPkg);
-        return homeShown;
+        return Prefs.homeShown(ctx);
     }
 
     private void ensureBubble() {

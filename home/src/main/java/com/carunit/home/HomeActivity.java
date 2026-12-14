@@ -191,6 +191,8 @@ public class HomeActivity extends Activity {
             bindCams(getApplicationContext());
             tellCams(true);
             wakeCams();
+            main.removeCallbacks(homePing);
+            main.postDelayed(homePing, 5000);
         }
         if (camDock != null) camDock.setVisibility(cams ? View.VISIBLE : View.GONE);
         if (!cams && camCard != null) camCard.hide();
@@ -205,9 +207,23 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onPause() {
+        main.removeCallbacks(homePing);
         tellCams(false);
         super.onPause();
     }
+
+    /**
+     * Says again every few seconds that the home screen is showing: when the unit starts, the
+     * first word can be lost (the cameras app was not running yet), and the cameras app then
+     * thought another app was in front.
+     */
+    private final Runnable homePing = new Runnable() {
+        @Override
+        public void run() {
+            tellCams(true);
+            main.postDelayed(this, 5000);
+        }
+    };
 
     /** The cameras app shows its bubble and sign by what is in front: say when the home screen is. */
     private void tellCams(boolean shown) {

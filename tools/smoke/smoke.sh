@@ -249,6 +249,19 @@ sleep 3
 shot launcher-rings
 alive
 
+step "«Close all apps»: the cameras app comes back by itself and the card shows again"
+adb shell am force-stop $PKG
+sleep 1
+echo "cams pid after force-stop: '$(adb shell pidof $PKG)'"
+for i in $(seq 0 14); do
+    read -r lat lng <<< "${ROUTE[$i]}"
+    geo "$lat" "$lng"
+    sleep 1
+done
+echo "cams pid 15 s later: '$(adb shell pidof $PKG)'"
+shot after-close-all
+alive
+
 step "Logs"
 adb logcat -d -b crash > "$OUT/crash.txt" 2> /dev/null
 adb logcat -d -v threadtime 2> /dev/null | grep -E "carunit|AndroidRuntime|ActivityManager: (ANR|Process com.carunit)|FATAL" | tail -400 > "$OUT/logcat.txt"
