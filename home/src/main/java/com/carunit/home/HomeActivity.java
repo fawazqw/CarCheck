@@ -83,6 +83,8 @@ public class HomeActivity extends Activity {
     };
     /** Uptime of the last word from the cameras app, and whether the card is up. */
     private long lastCamWord;
+    private int wordsThisMinute;
+    private int freshThisMinute;
     private boolean cardShown;
     private boolean heardSinceStart;
     private long startedAt;
@@ -92,6 +94,8 @@ public class HomeActivity extends Activity {
             if (camCard == null) return;
             lastCamWord = android.os.SystemClock.elapsedRealtime();
             boolean fix = i.getBooleanExtra("fix", false);
+            wordsThisMinute++;
+            if (fix) freshThisMinute++;
             if (!heardSinceStart) {
                 heardSinceStart = true;
                 Events.add(HomeActivity.this, "أول كلمة من الكاميرات بعد " + (lastCamWord - startedAt) / 1000 + " ث، فيها موقع: " + (fix ? "نعم" : "لا"));
@@ -134,6 +138,13 @@ public class HomeActivity extends Activity {
     private final BroadcastReceiver clockReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_TIME_TICK.equals(i.getAction())) {
+                Events.add(HomeActivity.this, "دقيقة: من الكاميرات " + wordsThisMinute + " كلمة (بموقع حديث " + freshThisMinute + ")"
+                        + " · الكرت " + (cardShown ? "ظاهر" : "مخفي") + " · مربوطة " + (camsBound ? "نعم" : "لا")
+                        + " · النت " + net(HomeActivity.this) + " · الطقس " + (weatherRow != null && weatherRow.getVisibility() == View.VISIBLE ? "ظاهر" : "مخفي"));
+                wordsThisMinute = 0;
+                freshThisMinute = 0;
+            }
             if (Intent.ACTION_TIME_CHANGED.equals(i.getAction())) {
                 timeSet = true;
                 Events.add(HomeActivity.this, "تغير وقت الجهاز");
@@ -176,7 +187,13 @@ public class HomeActivity extends Activity {
         setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
         U.init(this);
-        Events.add(this, "بدأت الواجهة");
+        String ver = "";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) {
+            // no version then
+        }
+        Events.add(this, "—— بدأت الواجهة " + ver + " · النت " + net(this) + " · فوق التطبيقات " + (DimHost.canDraw(this) ? "نعم" : "لا"));
         Window w = getWindow();
         w.setStatusBarColor(U.BG);
         w.setNavigationBarColor(U.BG);
@@ -189,6 +206,9 @@ public class HomeActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        Events.add(this, "الواجهة: ظهرت");
+        wordsThisMinute = 0;
+        freshThisMinute = 0;
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -288,8 +308,9 @@ public class HomeActivity extends Activity {
             i.putExtra("shown", shown);
             i.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             sendBroadcast(i, CamCard.PERMISSION);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
             // the cameras app is not there
+            Events.add(this, "ما قدرت أكلم الكاميرات: " + t);
         }
     }
 
@@ -299,16 +320,19 @@ public class HomeActivity extends Activity {
         @Override
         public void onServiceConnected(ComponentName n, android.os.IBinder b) {
             // nothing to call: being bound keeps the cameras app running
+            if (boundWith != null) Events.add(boundWith, "الارتباط بالكاميرات: متصل");
         }
 
         @Override
         public void onServiceDisconnected(ComponentName n) {
             // Android binds it again when it comes back
+            if (boundWith != null) Events.add(boundWith, "الارتباط بالكاميرات: انقطع (التطبيق انقفل)");
         }
 
         @Override
         public void onBindingDied(ComponentName n) {
             // Force-stopped ("close all apps"): bind again on the next check.
+            if (boundWith != null) Events.add(boundWith, "الارتباط بالكاميرات: مات، بعيد الربط");
             unbindCams();
         }
     };
@@ -359,13 +383,15 @@ public class HomeActivity extends Activity {
             Intent i = new Intent();
             i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".Tracker"));
             startForegroundService(i);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
             // an older cameras app, or no location permission there yet
+            Events.add(this, "ما قدرت أصحّي الكاميرات: " + t);
         }
     }
 
     @Override
     protected void onStop() {
+        Events.add(this, "الواجهة: توقفت (تطبيق ثاني قدام)");
         if (receiverOn) {
             try {
                 unregisterReceiver(clockReceiver);
@@ -831,5 +857,18 @@ public class HomeActivity extends Activity {
 
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    static String net(Context c) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n = cm == null ? null : cm.getActiveNetwork();
+            if (n == null) return "ما فيه";
+            android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            if (nc == null) return "؟";
+            return nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? "شغال" : "متصل بدون نت";
+        } catch (Throwable t) {
+            return "؟";
+        }
     }
 }

@@ -13,6 +13,12 @@ public class Link extends Service {
     private final IBinder binder = new Binder();
 
     @Override
+    public boolean onUnbind(Intent intent) {
+        Events.add(this, "الواجهة فكّت الارتباط");
+        return super.onUnbind(intent);
+    }
+
+    @Override
     public void onCreate() {
         super.onCreate();
         Tracker.start(this, true);

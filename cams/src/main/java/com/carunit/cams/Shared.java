@@ -17,6 +17,10 @@ final class Shared {
         toHome(c, Core.get(c).live());
     }
 
+    static volatile int sent;
+    static volatile int sentFresh;
+    private static volatile boolean failedOnce;
+
     static void toHome(Context c, Engine.Live l) {
         if (l == null) return;
         try {
@@ -51,8 +55,14 @@ final class Shared {
                 i.putExtra("nextType", l.next.type);
             }
             c.sendBroadcast(i, PERMISSION);
-        } catch (Throwable ignored) {
+            sent++;
+            if (fresh) sentFresh++;
+        } catch (Throwable t) {
             // the launcher is not there
+            if (!failedOnce) {
+                failedOnce = true;
+                Events.add(c, "الإرسال للواجهة فشل: " + t);
+            }
         }
     }
 }

@@ -83,6 +83,7 @@ final class Weather {
         long age = System.currentTimeMillis() - p.getLong("wTime", 0L);
         double moved = km(ll[0], ll[1], p.getFloat("wLat", 0f), p.getFloat("wLng", 0f));
         if (age >= 0 && age < FRESH && moved < 10) return;
+        Events.add(c, "الطقس: أطلب قراءة (النت " + HomeActivity.net(c) + ")");
         busy = true;
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {

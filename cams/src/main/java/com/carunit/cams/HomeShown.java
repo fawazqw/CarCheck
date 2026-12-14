@@ -6,8 +6,11 @@ import android.content.Intent;
 
 /** The launcher says when its home screen comes to the front or leaves it. */
 public class HomeShown extends BroadcastReceiver {
+    static volatile int heard;
+
     @Override
     public void onReceive(Context c, Intent i) {
+        heard++;
         boolean shown = i.getBooleanExtra("shown", false);
         boolean was = Prefs.homeShown(c);
         if (shown != was) Events.add(c, shown ? "الواجهة: الشاشة الرئيسية ظاهرة" : "الواجهة: الشاشة الرئيسية راحت");

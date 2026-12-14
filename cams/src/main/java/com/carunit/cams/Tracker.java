@@ -38,6 +38,8 @@ public class Tracker extends Service implements LocationListener {
     private double lastLng = 999;
     private int sameCount;
     private long startedAt;
+    private long lastBeat;
+    private int fixes;
     private boolean firstFix;
 
     private LocationManager lm;
@@ -52,11 +54,16 @@ public class Tracker extends Service implements LocationListener {
 
     /** again: also when it is running, so it picks up the windows (after the permission was given). */
     static void start(Context c, boolean again) {
-        if ((running && !again) || !canRun(c)) return;
+        if (running && !again) return;
+        if (!canRun(c)) {
+            Events.add(c, "ما شغّلت خدمة الموقع: ما فيه إذن الموقع (" + c.getClass().getSimpleName() + ")");
+            return;
+        }
+        if (!running) Events.add(c, "أشغّل خدمة الموقع من " + c.getClass().getSimpleName());
         try {
             c.startForegroundService(new Intent(c, Tracker.class));
-        } catch (Throwable ignored) {
-            // tried again from the next screen or service start
+        } catch (Throwable t) {
+            Events.add(c, "تشغيل خدمة الموقع فشل: " + t);
         }
     }
 
@@ -98,6 +105,21 @@ public class Tracker extends Service implements LocationListener {
         public void run() {
             long now = SystemClock.elapsedRealtime();
             if (now - lastCallback > 20_000L) restart("ما وصلت قراءات من GPS");
+            // Once a minute: what came in and what went out.
+            if (now - lastBeat >= 60_000L) {
+                lastBeat = now;
+                Engine.Live l = Core.get(Tracker.this).live();
+                OverlayHost h = OverlayHost.instance;
+                Events.add(Tracker.this, "دقيقة: قراءات GPS " + fixes + " · للواجهة " + Shared.sent + " (بموقع حديث " + Shared.sentFresh + ")"
+                        + " · كلمات الواجهة " + HomeShown.heard + " · الرئيسية ظاهرة " + App.yesNo(Prefs.homeShown(Tracker.this))
+                        + " · السرعة " + Math.round(l.kmh) + " · الحد " + (l.limit > 0 ? l.limit : "—")
+                        + " · النوافذ " + (h == null ? "ما فيه" : h.viaAccessibility ? "إمكانية الوصول" : "فوق التطبيقات")
+                        + " · معالجة " + Core.lastStepMs + " مث");
+                fixes = 0;
+                Shared.sent = 0;
+                Shared.sentFresh = 0;
+                HomeShown.heard = 0;
+            }
             watch.postDelayed(this, 10_000L);
         }
     };
@@ -166,6 +188,7 @@ public class Tracker extends Service implements LocationListener {
             Events.add(this, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث");
         }
         lastCallback = now;
+        fixes++;
         lastSpeed = location.hasSpeed() ? location.getSpeed() * 3.6f : -1f;
         // The same reading again (same fix time, or the very same spot without speed for a minute): stale.
         long nanos = location.getElapsedRealtimeNanos();
@@ -188,12 +211,12 @@ public class Tracker extends Service implements LocationListener {
 
     @Override
     public void onProviderEnabled(String provider) {
-        // not needed
+        Events.add(this, "النظام شغّل " + provider);
     }
 
     @Override
     public void onProviderDisabled(String provider) {
-        // not needed
+        Events.add(this, "النظام طفّى " + provider);
     }
 
     private Notification notification() {

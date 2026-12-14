@@ -19,8 +19,8 @@ import java.util.Locale;
  * Each line has the wall time and the seconds since the unit started, which shows a wrong clock.
  */
 final class Events {
-    private static final int KEEP = 120;
-    private static final long MAX_BYTES = 24_000L;
+    private static final int KEEP = 400;
+    private static final long MAX_BYTES = 80_000L;
 
     private Events() {}
 

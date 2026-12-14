@@ -132,7 +132,10 @@ final class OverlayHost implements Core.Watcher {
 
     /** From the location service: take over with the overlay permission when it is granted. */
     static synchronized void startWithPermission(Context service) {
-        if (!canDraw(service)) return;
+        if (!canDraw(service)) {
+            if (instance == null) Events.add(service, "النوافذ ما بدأت: ما فيه إذن الظهور فوق التطبيقات");
+            return;
+        }
         OverlayHost h = instance;
         if (h != null && !h.viaAccessibility) return;
         if (h != null) h.stop();
@@ -210,6 +213,7 @@ final class OverlayHost implements Core.Watcher {
     }
 
     void stop() {
+        Events.add(ctx, "وقفت النوافذ");
         cleanup();
     }
 
