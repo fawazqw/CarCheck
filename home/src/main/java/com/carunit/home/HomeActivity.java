@@ -234,7 +234,28 @@ public class HomeActivity extends Activity {
         public void onServiceDisconnected(ComponentName n) {
             // Android binds it again when it comes back
         }
+
+        @Override
+        public void onBindingDied(ComponentName n) {
+            // Force-stopped ("close all apps"): bind again on the next check.
+            unbindCams();
+        }
     };
+
+    private static Context boundWith;
+
+    private static void unbindCams() {
+        Context c = boundWith;
+        camsBound = false;
+        boundWith = null;
+        if (c != null) {
+            try {
+                c.unbindService(CAMS_LINK);
+            } catch (Throwable ignored) {
+                // not bound
+            }
+        }
+    }
 
     /**
      * Stays bound to the cameras app while the launcher runs: the unit then leaves it running, and
@@ -246,6 +267,7 @@ public class HomeActivity extends Activity {
             Intent i = new Intent();
             i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".Link"));
             camsBound = app.bindService(i, CAMS_LINK, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
+            if (camsBound) boundWith = app;
         } catch (Throwable ignored) {
             camsBound = false;
         }

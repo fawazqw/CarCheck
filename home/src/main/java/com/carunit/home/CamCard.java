@@ -26,6 +26,15 @@ final class CamCard {
     static final String ACTION = "com.carunit.cams.LIVE";
     static final String PERMISSION = "com.carunit.permission.SHARED";
 
+    static boolean installed(android.content.Context c) {
+        try {
+            c.getPackageManager().getPackageInfo(CAMS, 0);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static final int GOOD = 0xFF4CB782;
     private static final int WARN = 0xFFF5B83D;
     private static final int BAD = 0xFFFF5A4F;

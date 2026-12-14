@@ -60,6 +60,8 @@ final class DimHost implements Panel.Host {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            // Every minute: bring the cameras app back if it was closed (it binds again).
+            if (CamCard.installed(ctx)) HomeActivity.bindCams(ctx.getApplicationContext());
             autoCheck(false);
             handler.postDelayed(this, 60_000L);
         }

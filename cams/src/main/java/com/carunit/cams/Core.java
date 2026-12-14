@@ -85,13 +85,29 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         watchers.remove(w);
     }
 
+    /**
+     * Only the newest reading is worked on: when the worker is busy (opening the roads, matching the
+     * sites after an update) the readings that pile up are dropped instead of being worked through
+     * one by one, which left the screen minutes behind the car (speed 0 from the parking spot).
+     */
+    private final java.util.concurrent.atomic.AtomicReference<Location> pendingFix = new java.util.concurrent.atomic.AtomicReference<>();
+
+    private final Runnable stepLatest = new Runnable() {
+        @Override
+        public void run() {
+            Location l = pendingFix.getAndSet(null);
+            if (l != null) step(l);
+        }
+    };
+
+    /** For the setup screen: how long the last reading took to work on, and how old it was by then. */
+    static volatile long lastStepMs;
+    static volatile long lastFixAgeMs;
+    static volatile int dropped;
+
     void onFix(final Location loc) {
-        worker.post(new Runnable() {
-            @Override
-            public void run() {
-                step(loc);
-            }
-        });
+        if (pendingFix.getAndSet(loc) == null) worker.post(stepLatest);
+        else dropped++;
     }
 
     void muteCurrent() {
@@ -149,12 +165,17 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
 
     private void step(Location loc) {
         long now = System.currentTimeMillis();
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        long nanos = loc.getElapsedRealtimeNanos();
+        if (nanos > 0) lastFixAgeMs = (android.os.SystemClock.elapsedRealtimeNanos() - nanos) / 1_000_000L;
         Engine.Live l;
         try {
             l = engine.step(loc.getLatitude(), loc.getLongitude(), loc.getSpeed(), loc.hasSpeed(),
                     loc.getBearing(), loc.hasBearing(), now, this, roads, config(), this);
         } catch (Throwable t) {
             return;
+        } finally {
+            lastStepMs = android.os.SystemClock.elapsedRealtime() - t0;
         }
         live = l;
         if (now - lastSave > 60_000L) {
@@ -228,7 +249,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         worker.post(new Runnable() {
             @Override
             public void run() {
-                matchSites();
+                queueMatch();
             }
         });
     }
@@ -276,11 +297,33 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
      * neither is near; with no direction, a one-way carriageway gives its travel direction, unless
      * the two carriageways of a divided road are equally near (then both ways).
      */
+    private boolean matchQueued;
+
+    private final Runnable matchTask = new Runnable() {
+        @Override
+        public void run() {
+            matchQueued = false;
+            matchSites();
+        }
+    };
+
+    /** On the worker: queues a matching round unless one is waiting already. */
+    private void queueMatch() {
+        if (matchQueued) return;
+        matchQueued = true;
+        worker.post(matchTask);
+    }
+
+    private static final int MATCH_CHUNK = 40;
+
     private void matchSites() {
         Roads r = roads;
         if (r == null) return;
-        List<Site> need = store.needingRoad();
-        if (need.isEmpty()) return;
+        List<Site> all = store.needingRoad();
+        if (all.isEmpty()) return;
+        // A few at a time, so the readings of the car get worked on in between.
+        boolean more = all.size() > MATCH_CHUNK;
+        List<Site> need = more ? all.subList(0, MATCH_CHUNK) : all;
         Map<String, String> keys = new HashMap<>();
         Map<String, Integer> autos = new HashMap<>();
         Map<String, Integer> snapped = new HashMap<>();
@@ -306,7 +349,8 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 if (t >= 0 && !dividedHere(m, t, cands)) autos.put(s.id, t);
             }
         }
-        store.setRoadKeys(keys, autos, snapped);
+        store.setRoadKeys(keys, autos, snapped, !more);
+        if (more) queueMatch();
     }
 
     /** The direction of travel nearest the written one, from the roads within reach; BOTH when none is near. */

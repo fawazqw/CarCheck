@@ -156,7 +156,7 @@ final class SiteStore {
     }
 
     /** Road keys worked out from the roads data ("" when a site is on no known road). */
-    synchronized void setRoadKeys(Map<String, String> keys, Map<String, Integer> bearings, Map<String, Integer> snapped) {
+    synchronized void setRoadKeys(Map<String, String> keys, Map<String, Integer> bearings, Map<String, Integer> snapped, boolean notify) {
         if (keys.isEmpty()) return;
         List<Site> changed = new ArrayList<>();
         for (Map.Entry<String, String> e : keys.entrySet()) {
@@ -171,7 +171,7 @@ final class SiteStore {
         }
         db.putAll(changed);
         reindex();
-        notifyChanged();
+        if (notify) notifyChanged();
     }
 
     synchronized void clearRoadKeys() {

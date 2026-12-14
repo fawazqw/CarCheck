@@ -79,6 +79,10 @@ public class SetupActivity extends Activity {
         StringBuilder b = new StringBuilder("GPS: آخر قراءة قبل ").append(ago(now - Tracker.lastCallback));
         if (Tracker.lastSpeed >= 0) b.append(" · سرعة المستقبل ").append(Math.round(Tracker.lastSpeed));
         b.append(" · آخر حركة قبل ").append(Tracker.lastMove == 0 ? "—" : ago(now - Tracker.lastMove));
+        b.append("\nالتطبيق: سرعته ").append(Math.round(Core.get(this).live().kmh))
+                .append(" · المعالجة ").append(Core.lastStepMs).append(" مللي ثانية")
+                .append(" · عمر القراءة ").append(Core.lastFixAgeMs < 0 ? "—" : ago(Core.lastFixAgeMs));
+        if (Core.dropped > 0) b.append(" · قراءات متجاوزة ").append(Core.dropped);
         if (Tracker.restarts > 0) {
             b.append("\nأعدت تشغيل GPS ").append(Tracker.restarts).append(" مرة، آخرها قبل ")
                     .append(ago(now - Tracker.lastRestart)).append(" (").append(Tracker.lastWhy).append(")");
