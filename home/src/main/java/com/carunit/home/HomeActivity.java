@@ -77,14 +77,31 @@ public class HomeActivity extends Activity {
         @Override
         public void run() {
             if (camCard != null) camCard.hide();
+            if (cardShown) Events.add(HomeActivity.this, "الكرت اختفى: ما وصل من الكاميرات شي 6 ث");
+            cardShown = false;
         }
     };
+    /** Uptime of the last word from the cameras app, and whether the card is up. */
+    private long lastCamWord;
+    private boolean cardShown;
+    private boolean heardSinceStart;
+    private long startedAt;
     private final BroadcastReceiver camReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             if (camCard == null) return;
+            lastCamWord = android.os.SystemClock.elapsedRealtime();
+            boolean fix = i.getBooleanExtra("fix", false);
+            if (!heardSinceStart) {
+                heardSinceStart = true;
+                Events.add(HomeActivity.this, "أول كلمة من الكاميرات بعد " + (lastCamWord - startedAt) / 1000 + " ث، فيها موقع: " + (fix ? "نعم" : "لا"));
+            }
             main.removeCallbacks(camStale);
-            if (camCard.update(i)) main.postDelayed(camStale, 6000);
+            boolean up = camCard.update(i);
+            if (up && !cardShown) Events.add(HomeActivity.this, "الكرت ظهر");
+            if (!up && cardShown) Events.add(HomeActivity.this, "الكرت اختفى: " + (fix ? "حسب الإعداد" : "ما فيه موقع حديث"));
+            cardShown = up;
+            if (up) main.postDelayed(camStale, 6000);
         }
     };
 
@@ -108,14 +125,22 @@ public class HomeActivity extends Activity {
         public void run() {
             Weather.refresh(HomeActivity.this, weatherDone);
             updateWeather();
-            main.postDelayed(this, 5 * 60_000L);
+            // No reading to show yet (no internet or no position right after starting): try again sooner.
+            boolean none = weatherRow == null || weatherRow.getVisibility() != View.VISIBLE;
+            main.postDelayed(this, none ? 60_000L : 5 * 60_000L);
         }
     };
 
     private final BroadcastReceiver clockReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_TIME_CHANGED.equals(i.getAction())) timeSet = true;
+            if (Intent.ACTION_TIME_CHANGED.equals(i.getAction())) {
+                timeSet = true;
+                Events.add(HomeActivity.this, "تغير وقت الجهاز");
+                // The weather reading may now look too old or too new: check it again.
+                main.removeCallbacks(weatherTick);
+                main.postDelayed(weatherTick, 2000);
+            }
             updateClock();
         }
     };
@@ -151,6 +176,7 @@ public class HomeActivity extends Activity {
         setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
         U.init(this);
+        Events.add(this, "بدأت الواجهة");
         Window w = getWindow();
         w.setStatusBarColor(U.BG);
         w.setNavigationBarColor(U.BG);
@@ -174,12 +200,9 @@ public class HomeActivity extends Activity {
         connectMedia();
         main.removeCallbacks(weatherTick);
         main.post(weatherTick);
-        try {
-            registerReceiver(camReceiver, new IntentFilter(CamCard.ACTION), CamCard.PERMISSION, main);
-            camReceiverOn = true;
-        } catch (Throwable ignored) {
-            camReceiverOn = false;
-        }
+        listenCams();
+        startedAt = android.os.SystemClock.elapsedRealtime();
+        heardSinceStart = false;
     }
 
     @Override
@@ -221,9 +244,41 @@ public class HomeActivity extends Activity {
         @Override
         public void run() {
             tellCams(true);
+            // Nothing from the cameras app for 15 s while showing: listen again and wake it.
+            long nowUp = android.os.SystemClock.elapsedRealtime();
+            long quiet = nowUp - Math.max(lastCamWord, startedAt);
+            if (quiet > 15_000L && nowUp - lastHeal > 60_000L) {
+                lastHeal = nowUp;
+                Events.add(HomeActivity.this, "ما وصل من الكاميرات شي " + quiet / 1000 + " ث: أعيد الاستماع وأصحّيها");
+                listenCams();
+                camsWoken = 0;
+                unbindCams();
+                bindCams(getApplicationContext());
+                wakeCams();
+                lastCamWord = android.os.SystemClock.elapsedRealtime();
+            }
             main.postDelayed(this, 5000);
         }
     };
+
+    private long lastHeal;
+
+    private void listenCams() {
+        if (camReceiverOn) {
+            try {
+                unregisterReceiver(camReceiver);
+            } catch (Throwable ignored) {
+                // not registered
+            }
+        }
+        try {
+            registerReceiver(camReceiver, new IntentFilter(CamCard.ACTION), CamCard.PERMISSION, main);
+            camReceiverOn = true;
+        } catch (Throwable t) {
+            camReceiverOn = false;
+            Events.add(this, "ما قدرت أستمع للكاميرات: " + t);
+        }
+    }
 
     /** The cameras app shows its bubble and sign by what is in front: say when the home screen is. */
     private void tellCams(boolean shown) {
@@ -284,6 +339,7 @@ public class HomeActivity extends Activity {
             i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".Link"));
             camsBound = app.bindService(i, CAMS_LINK, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
             if (camsBound) boundWith = app;
+            Events.add(app, camsBound ? "ارتبطت بتطبيق الكاميرات" : "ما قدرت أرتبط بتطبيق الكاميرات");
         } catch (Throwable ignored) {
             camsBound = false;
         }

@@ -10,6 +10,7 @@ public class HomeShown extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         boolean shown = i.getBooleanExtra("shown", false);
         boolean was = Prefs.homeShown(c);
+        if (shown != was) Events.add(c, shown ? "الواجهة: الشاشة الرئيسية ظاهرة" : "الواجهة: الشاشة الرئيسية راحت");
         Prefs.setHomeShown(c, shown);
         if (shown == was && OverlayHost.instance != null && Tracker.running) return;
         OverlayHost.homeChanged(shown);

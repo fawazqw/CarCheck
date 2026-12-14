@@ -73,6 +73,16 @@ public class SetupActivity extends Activity {
         col.addView(section("الطقس"), U.matchWrap());
         col.addView(weatherCard(), U.matchWrap());
 
+        // The launcher's diary: what happened before this screen was opened (newest first).
+        col.addView(section("سجل الأحداث"), U.matchWrap());
+        java.util.List<String> lines = Events.last(this, 40);
+        StringBuilder b = new StringBuilder();
+        for (int i = lines.size() - 1; i >= 0; i--) b.append(lines.get(i)).append('\n');
+        TextView diary = U.text(this, b.length() == 0 ? "ما فيه أحداث بعد" : b.toString().trim(), 13, U.TEXT2, U.W_REGULAR);
+        diary.setSingleLine(false);
+        diary.setTextDirection(View.TEXT_DIRECTION_RTL);
+        col.addView(diary, U.m(U.matchWrap(), 0, 0, 0, 20));
+
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(U.BG);
         sv.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

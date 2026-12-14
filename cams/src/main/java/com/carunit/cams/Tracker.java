@@ -37,6 +37,8 @@ public class Tracker extends Service implements LocationListener {
     private double lastLat = 999;
     private double lastLng = 999;
     private int sameCount;
+    private long startedAt;
+    private boolean firstFix;
 
     private LocationManager lm;
 
@@ -65,9 +67,21 @@ public class Tracker extends Service implements LocationListener {
         running = true;
         self = this;
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        startedAt = SystemClock.elapsedRealtime();
+        firstFix = false;
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
+            Events.add(this, "بدأت خدمة الموقع");
         } catch (SecurityException | IllegalArgumentException e) {
+            // Right after the unit starts, GPS may not be there yet: try again shortly.
+            Events.add(this, "خدمة الموقع ما قدرت تبدأ: " + e.getClass().getSimpleName() + " " + e.getMessage() + "، أحاول بعد 5 ث");
+            final android.content.Context app = getApplicationContext();
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    Tracker.start(app, true);
+                }
+            }, 5000L);
             stopSelf();
             return;
         }
@@ -97,6 +111,7 @@ public class Tracker extends Service implements LocationListener {
         lastWhy = why;
         lastCallback = now;
         sameCount = 0;
+        Events.add(this, "إعادة تشغيل GPS: " + why);
         try {
             lm.removeUpdates(this);
         } catch (Throwable ignored) {
@@ -124,6 +139,7 @@ public class Tracker extends Service implements LocationListener {
 
     @Override
     public void onDestroy() {
+        Events.add(this, "وقفت خدمة الموقع");
         running = false;
         if (self == this) self = null;
         watch.removeCallbacksAndMessages(null);
@@ -145,6 +161,10 @@ public class Tracker extends Service implements LocationListener {
     public void onLocationChanged(Location location) {
         if (location == null) return;
         long now = SystemClock.elapsedRealtime();
+        if (!firstFix) {
+            firstFix = true;
+            Events.add(this, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث");
+        }
         lastCallback = now;
         lastSpeed = location.hasSpeed() ? location.getSpeed() * 3.6f : -1f;
         // The same reading again (same fix time, or the very same spot without speed for a minute): stale.

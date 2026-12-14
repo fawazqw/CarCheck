@@ -197,6 +197,20 @@ public class SetupActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, Import.REQ_FILES + 1);
                     }
                 }, true), lp());
+        diary(steps);
+    }
+
+    /** The app's diary, newest first: what happened before this screen was opened. */
+    private void diary(LinearLayout steps) {
+        TextView title = U.text(this, "سجل الأحداث (الأحدث فوق)", 16, U.TEXT, U.W_MEDIUM);
+        steps.addView(title, U.m(U.matchWrap(), 6, 14, 6, 6));
+        java.util.List<String> lines = Events.last(this, 40);
+        StringBuilder b = new StringBuilder();
+        for (int i = lines.size() - 1; i >= 0; i--) b.append(lines.get(i)).append('\n');
+        TextView t = U.text(this, b.length() == 0 ? "ما فيه أحداث بعد" : b.toString().trim(), 13, U.TEXT2, U.W_REGULAR);
+        t.setSingleLine(false);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        steps.addView(t, U.m(U.matchWrap(), 6, 0, 6, 16));
     }
 
     private LinearLayout.LayoutParams lp() {

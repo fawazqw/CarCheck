@@ -54,6 +54,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         worker = new Handler(t.getLooper());
         beeper = new Beeper(c);
         store.addListener(this);
+        Events.add(c, "بدأ تطبيق الكاميرات (" + store.count() + " موقع)");
         worker.post(new Runnable() {
             @Override
             public void run() {
@@ -163,8 +164,19 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
 
     // ---------------------------------------------------------------- engine
 
+    private boolean firstStep = true;
+    private long lastWall;
+    private long lastUp;
+
     private void step(Location loc) {
         long now = System.currentTimeMillis();
+        long up = android.os.SystemClock.elapsedRealtime();
+        if (lastUp != 0) {
+            long jump = (now - lastWall) - (up - lastUp);
+            if (Math.abs(jump) > 60_000L) Events.add(app, "تغير وقت الجهاز " + (jump > 0 ? "قدّام " : "ورا ") + Math.abs(jump) / 60_000L + " د");
+        }
+        lastWall = now;
+        lastUp = up;
         long t0 = android.os.SystemClock.elapsedRealtime();
         long nanos = loc.getElapsedRealtimeNanos();
         if (nanos > 0) lastFixAgeMs = (android.os.SystemClock.elapsedRealtimeNanos() - nanos) / 1_000_000L;
@@ -191,6 +203,11 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 // never depends on having heard when the home screen came up (that word could be
                 // missed when the unit starts, and the card stayed hidden).
                 Shared.toHome(app, out);
+                if (firstStep) {
+                    firstStep = false;
+                    Events.add(app, "أول معالجة: سرعة " + Math.round(out.kmh) + "، الطريق " + (out.road == null || out.road.isEmpty() ? "—" : out.road)
+                            + "، الحد " + (out.limit > 0 ? out.limit : "—") + "، أرسلت للواجهة");
+                }
             }
         });
     }
@@ -285,10 +302,13 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 if (!tmp.renameTo(f)) throw new IllegalStateException("rename");
                 Prefs.setRoadsStamp(app, stamp);
                 store.clearRoadKeys();
+                Events.add(app, "نسخت الخريطة بعد التحديث، وبيعاد ربط المواقع");
             }
             roads = Roads.open(f);
+            Events.add(app, "الخريطة جاهزة");
         } catch (Throwable t) {
             roads = null;
+            Events.add(app, "الخريطة ما فتحت: " + t);
         }
         roadsReady = true;
     }

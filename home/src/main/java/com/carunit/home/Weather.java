@@ -60,7 +60,8 @@ final class Weather {
         SharedPreferences p = Store.sp(c);
         long t = p.getLong("wTime", 0L);
         long age = System.currentTimeMillis() - t;
-        if (t <= 0 || age > SHOW_FOR || age < -3600_000L) return null;
+        // A clock behind (right after the unit starts) makes the reading look new: still show it.
+        if (t <= 0 || age > SHOW_FOR || age < -SHOW_FOR) return null;
         Now n = new Now();
         n.kind = p.getInt("wKind", SUN);
         n.temp = p.getInt("wTemp", 0);
@@ -73,7 +74,11 @@ final class Weather {
     static void refresh(Context c, final Runnable done) {
         if (busy || !Store.weatherOn(c)) return;
         final double[] ll = location(c);
-        if (ll == null) return;
+        if (ll == null) {
+            Events.add(c, "الطقس: ما فيه موقع بعد");
+            return;
+        }
+        final Context app = c.getApplicationContext();
         final SharedPreferences p = Store.sp(c);
         long age = System.currentTimeMillis() - p.getLong("wTime", 0L);
         double moved = km(ll[0], ll[1], p.getFloat("wLat", 0f), p.getFloat("wLng", 0f));
@@ -85,9 +90,11 @@ final class Weather {
             public void run() {
                 try {
                     fetch(p, ll[0], ll[1]);
+                    Events.add(app, "الطقس: وصلت قراءة جديدة");
                     if (done != null) main.post(done);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
                     // no internet now: the next refresh tries again
+                    Events.add(app, "الطقس: ما وصل (" + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : " " + t.getMessage()) + ")");
                 } finally {
                     busy = false;
                 }

@@ -20,6 +20,7 @@ public class Link extends Service {
 
     @Override
     public IBinder onBind(Intent intent) {
+        Events.add(this, "الواجهة ارتبطت بالتطبيق");
         Tracker.start(this, true);
         return binder;
     }

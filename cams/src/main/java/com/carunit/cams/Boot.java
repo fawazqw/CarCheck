@@ -8,6 +8,7 @@ import android.content.Intent;
 public class Boot extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
+        Events.add(c, "النظام: " + i.getAction());
         Tracker.start(c, true);
     }
 }

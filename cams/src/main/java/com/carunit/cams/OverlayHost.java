@@ -154,6 +154,7 @@ final class OverlayHost implements Core.Watcher {
 
     private void start() {
         instance = this;
+        Events.add(ctx, viaAccessibility ? "بدأت النوافذ من إمكانية الوصول" : "بدأت النوافذ فوق التطبيقات");
         U.init(ctx);
         wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         core = Core.get(ctx);

@@ -262,12 +262,44 @@ echo "cams pid 15 s later: '$(adb shell pidof $PKG)'"
 shot after-close-all
 alive
 
-step "Logs"
+# Logs so far (a restart clears them).
 adb logcat -d -b crash > "$OUT/crash.txt" 2> /dev/null
 adb logcat -d -v threadtime 2> /dev/null | grep -E "carunit|AndroidRuntime|ActivityManager: (ANR|Process com.carunit)|FATAL" | tail -400 > "$OUT/logcat.txt"
+c1=$(crashed)
+a1=$(grep -c "ANR in com.carunit" "$OUT/logcat.txt")
+
+step "Restart the unit: the card and the weather come back by themselves"
+adb reboot
+sleep 10
+adb wait-for-device
+for i in $(seq 1 60); do
+    [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = "1" ] && break
+    sleep 3
+done
+echo "booted after restart"
+adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
+sleep 8
+adb shell input keyevent 82
+adb shell input keyevent KEYCODE_HOME
+for i in $(seq 0 39); do
+    read -r lat lng <<< "${ROUTE[$i]}"
+    geo "$lat" "$lng"
+    sleep 1
+    if [ "$i" = 15 ]; then shot after-restart-15s; fi
+done
+shot after-restart-40s
+alive
+echo "--- cameras diary"
+adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | tail -40
+echo "--- launcher diary"
+adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | tail -40
+
+step "Logs"
+adb logcat -d -b crash >> "$OUT/crash.txt" 2> /dev/null
+adb logcat -d -v threadtime 2> /dev/null | grep -E "carunit|AndroidRuntime|ActivityManager: (ANR|Process com.carunit)|FATAL" | tail -400 >> "$OUT/logcat.txt"
 adb shell dumpsys window windows 2> /dev/null | grep -E "Window #|carunit" | grep -B1 carunit | head -40 > "$OUT/windows.txt"
 rm -f "$OUT/ui.xml"
-c=$(crashed)
+c=$(( c1 + $(crashed) ))
 a=$(grep -c "ANR in com.carunit" "$OUT/logcat.txt")
 echo "crashes: $c, not responding: $a"
 if [ "$c" != "0" ] || [ "$a" != "0" ]; then
