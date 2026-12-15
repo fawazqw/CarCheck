@@ -115,6 +115,23 @@ public class App extends Application {
             } finally {
                 out.close();
             }
+            keep(this, text);
+        } catch (Throwable ignored) {
+            // nothing more we can do
+        }
+    }
+
+    /** Every crash also goes to a history kept for the report (the screen shows a crash only once). */
+    static void keep(Context c, String text) {
+        try {
+            File f = new File(c.getFilesDir(), Report.CRASHES);
+            String before = Report.readFile(f, 40_000);
+            FileOutputStream out = new FileOutputStream(f, false);
+            try {
+                out.write((before + "\n" + text + "\n").getBytes("UTF-8"));
+            } finally {
+                out.close();
+            }
         } catch (Throwable ignored) {
             // nothing more we can do
         }

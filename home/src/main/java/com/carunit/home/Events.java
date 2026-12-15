@@ -19,12 +19,13 @@ import java.util.Locale;
  * Each line has the wall time and the seconds since the unit started, which shows a wrong clock.
  */
 final class Events {
-    private static final int KEEP = 400;
-    private static final long MAX_BYTES = 80_000L;
+    /** About two or three days of driving; the file is cut back to half when it passes the size. */
+    private static final int KEEP = 5000;
+    private static final long MAX_BYTES = 1_000_000L;
 
     private Events() {}
 
-    private static File file(Context c) {
+    static File file(Context c) {
         return new File(c.getApplicationContext().getFilesDir(), "events.txt");
     }
 
@@ -64,14 +65,38 @@ final class Events {
         }
     }
 
+    /** The whole diary, oldest first (for the report). */
+    static synchronized String all(Context c) {
+        try {
+            File f = file(c);
+            if (!f.exists()) return "";
+            RandomAccessFile r = new RandomAccessFile(f, "r");
+            try {
+                byte[] b = new byte[(int) r.length()];
+                r.readFully(b);
+                return new String(b, StandardCharsets.UTF_8);
+            } finally {
+                r.close();
+            }
+        } catch (Throwable t) {
+            return "(couldn't read the diary: " + t + ")";
+        }
+    }
+
+    /** The last n lines, reading only the end of the file (it can be a megabyte). */
     private static List<String> read(File f, int n) throws Exception {
         List<String> all = new ArrayList<>();
         if (!f.exists()) return all;
         RandomAccessFile r = new RandomAccessFile(f, "r");
         try {
-            byte[] b = new byte[(int) r.length()];
+            long len = r.length();
+            long want = Math.min(len, n * 400L);
+            r.seek(len - want);
+            byte[] b = new byte[(int) want];
             r.readFully(b);
-            for (String l : new String(b, StandardCharsets.UTF_8).split("\n")) if (!l.isEmpty()) all.add(l);
+            String[] parts = new String(b, StandardCharsets.UTF_8).split("\n");
+            // When the read starts inside the file, its first piece is a cut line.
+            for (int i = want < len ? 1 : 0; i < parts.length; i++) if (!parts[i].isEmpty()) all.add(parts[i]);
         } finally {
             r.close();
         }

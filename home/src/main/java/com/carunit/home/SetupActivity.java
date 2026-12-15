@@ -75,6 +75,19 @@ public class SetupActivity extends Activity {
 
         // The launcher's diary: what happened before this screen was opened (newest first).
         col.addView(section("سجل الأحداث"), U.matchWrap());
+        LinearLayout exportRow = U.row(this);
+        exportRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hint = U.text(this, "«تصدير» يجمع سجل الواجهة وسجل الكاميرات وحالة المسجل في ملف واحد ترسله للتشخيص. تحت آخر الأحداث (الأحدث فوق).",
+                14, U.TEXT2, U.W_REGULAR);
+        hint.setSingleLine(false);
+        exportRow.addView(hint, U.weight(1f));
+        exportRow.addView(U.button(this, "تصدير", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Export.start(SetupActivity.this);
+            }
+        }), U.m(U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(46)), 14, 0, 0, 0));
+        col.addView(exportRow, U.m(U.matchWrap(), 0, 0, 0, 12));
         java.util.List<String> lines = Events.last(this, 80);
         StringBuilder b = new StringBuilder();
         for (int i = lines.size() - 1; i >= 0; i--) b.append(lines.get(i)).append('\n');
@@ -93,6 +106,11 @@ public class SetupActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshSteps();
+        // Opened with "export" (the test on the emulator does this): make the report right away.
+        if (getIntent().getBooleanExtra("export", false)) {
+            getIntent().removeExtra("export");
+            Export.start(this);
+        }
     }
 
     private TextView section(String s) {

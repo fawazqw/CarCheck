@@ -163,6 +163,13 @@ final class DimHost implements Panel.Host {
 
     // ---------------------------------------------------------------- public controls
 
+    /** For the report: what the dimming is doing now. */
+    String state() {
+        return "via " + (viaAccessibility ? "accessibility" : "overlay permission") + " · type " + windowType
+                + " · level " + level + " · dim window " + (dimView != null) + " · handle " + (handle != null)
+                + " · reverse camera " + cameraActive;
+    }
+
     int level() {
         return level;
     }

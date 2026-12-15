@@ -182,10 +182,34 @@ public class HomeActivity extends Activity {
         }
     };
 
+    /** The home screen now running, for the report. */
+    static volatile HomeActivity live;
+    private boolean started;
+
+    /** For the report: what the home screen is doing now. */
+    String state() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        return "showing " + started + " · listening to the cameras " + camReceiverOn + " · clock receiver " + receiverOn
+                + " · last word from the cameras " + (lastCamWord == 0 ? "never" : (now - lastCamWord) / 1000 + "s ago")
+                + " · heard since showing " + heardSinceStart + " · card " + (cardShown ? "shown" : "hidden")
+                + " · words this minute " + wordsThisMinute + " (fresh " + freshThisMinute + ")"
+                + " · woke the cameras " + (camsWoken == 0 ? "never" : (now - camsWoken) / 1000 + "s ago")
+                + " · last self-heal " + (lastHeal == 0 ? "never" : (now - lastHeal) / 1000 + "s ago")
+                + " · weather row " + (weatherRow != null && weatherRow.getVisibility() == View.VISIBLE ? "shown" : "hidden")
+                + " · music access " + !noAccess + " · clock set by the system " + timeSet;
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (live == this) live = null;
+        super.onDestroy();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
+        live = this;
         U.init(this);
         String ver = "";
         try {
@@ -207,6 +231,7 @@ public class HomeActivity extends Activity {
     protected void onStart() {
         super.onStart();
         Events.add(this, "الواجهة: ظهرت");
+        started = true;
         wordsThisMinute = 0;
         freshThisMinute = 0;
         IntentFilter f = new IntentFilter();
@@ -314,7 +339,7 @@ public class HomeActivity extends Activity {
         }
     }
 
-    private static boolean camsBound;
+    static boolean camsBound;
 
     private static final android.content.ServiceConnection CAMS_LINK = new android.content.ServiceConnection() {
         @Override
@@ -392,6 +417,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onStop() {
         Events.add(this, "الواجهة: توقفت (تطبيق ثاني قدام)");
+        started = false;
         if (receiverOn) {
             try {
                 unregisterReceiver(clockReceiver);

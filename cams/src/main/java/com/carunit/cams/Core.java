@@ -34,6 +34,11 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         return instance;
     }
 
+    /** The running core, or null when it was not started in this process (for the report). */
+    static synchronized Core peek() {
+        return instance;
+    }
+
     final Context app;
     final SiteStore store;
     private final Handler worker;
@@ -203,6 +208,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 // never depends on having heard when the home screen came up (that word could be
                 // missed when the unit starts, and the card stayed hidden).
                 Shared.toHome(app, out);
+                note(out);
                 if (firstStep) {
                     firstStep = false;
                     Events.add(app, "أول معالجة: سرعة " + Math.round(out.kmh) + "، الطريق " + (out.road == null || out.road.isEmpty() ? "—" : out.road)
@@ -210,6 +216,34 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 }
             }
         });
+    }
+
+    private String lastAlertId;
+    private int lastLimit = -1;
+    private long lastOverNote;
+
+    /** Diary lines for a drive: each camera alert and its end, each limit change, speeding past detection. */
+    private void note(Engine.Live l) {
+        String id = l.alert != null && l.alert.site != null ? l.alert.site.id : null;
+        if (id != null && !id.equals(lastAlertId)) {
+            Events.add(app, "تنبيه: " + Site.typeName(l.alert.site.type) + " " + id + " على بعد " + l.alert.dist + " م · سرعتك "
+                    + Math.round(l.kmh) + " · الرصد " + l.alert.detect + (l.alert.maybe ? " · محتمل" : "") + (l.alert.muted ? " · مكتوم" : ""));
+        } else if (id == null && lastAlertId != null) {
+            Events.add(app, "انتهى تنبيه " + lastAlertId + " · سرعتك " + Math.round(l.kmh));
+        }
+        lastAlertId = id;
+        if (l.hasFix && l.limit != lastLimit) {
+            if (lastLimit >= 0) {
+                Events.add(app, "صار الحد " + (l.limit > 0 ? String.valueOf(l.limit) : "—") + " (كان " + (lastLimit > 0 ? String.valueOf(lastLimit) : "—")
+                        + ") · الطريق " + (l.road == null || l.road.isEmpty() ? "—" : l.road));
+            }
+            lastLimit = l.limit;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (l.overDetect && now - lastOverNote > 60_000L) {
+            lastOverNote = now;
+            Events.add(app, "فوق سرعة الرصد: " + Math.round(l.kmh) + " والحد " + l.limit);
+        }
     }
 
     private Engine.Config config() {
@@ -253,6 +287,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         // At most one question every five minutes.
         if (now - Prefs.lastAsk(app) < 5 * 60_000L && now >= Prefs.lastAsk(app)) return;
         Prefs.setLastAsk(app, now);
+        Events.add(app, "أسأل عن " + s.id + (stale ? " (هل لازالت موجودة)" : " (موقع محتمل)"));
         // Not answered: not again the same day.
         if (!stale) Prefs.setNoAskUntil(app, s.id, endOfDay(now));
         main.post(new Runnable() {

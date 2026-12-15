@@ -9,6 +9,8 @@
     <!-- Only to know today's sunset; the location never leaves the unit (no internet permission). -->
     <!-- The weather line on the home screen (Open-Meteo). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether the unit is online (the diary and the report). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
@@ -19,6 +21,7 @@
     <uses-permission android:name="com.carunit.permission.SHARED" />
 
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="واجهة المسجل"
@@ -63,6 +66,14 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/dim_service" />
         </service>
+
+        <!-- The report: "self" only for the cameras app (same key); a finished report for the app it is sent with. -->
+        <provider
+            android:name=".ReportProvider"
+            android:authorities="com.carunit.home.report"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:readPermission="com.carunit.permission.SHARED" />
 
         <provider
             android:name=".DimStateProvider"

@@ -111,6 +111,14 @@
             </intent-filter>
         </receiver>
 
+        <!-- The report: "self" only for our launcher (same key); a finished report for the app it is sent with. -->
+        <provider
+            android:name=".ReportProvider"
+            android:authorities="com.carunit.cams.report"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:readPermission="com.carunit.permission.SHARED" />
+
         <receiver
             android:name=".Boot"
             android:exported="true">

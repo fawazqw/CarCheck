@@ -294,6 +294,34 @@ adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | tail -40
 echo "--- launcher diary"
 adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | tail -40
 
+step "Export the report from the launcher settings: one file with both apps"
+adb shell am start -n com.carunit.home/.SetupActivity --ez export true > /dev/null 2>&1
+sleep 14
+shot report-ready
+adb shell ls -l /sdcard/Download/CarUnit/ 2>&1 | tail -3
+rf=$(adb shell ls /sdcard/Download/CarUnit/ 2> /dev/null | tr -d '\r' | grep carunit-report | tail -1)
+if [ -n "$rf" ]; then
+    adb shell cat "/sdcard/Download/CarUnit/$rf" > "$OUT/report.txt" 2> /dev/null
+    echo "report $rf: $(wc -c < "$OUT/report.txt") bytes, $(wc -l < "$OUT/report.txt") lines"
+    grep -n "^## \|^=== \|^(not installed\|^(couldn't" "$OUT/report.txt" | head -60
+else
+    echo "NO REPORT IN DOWNLOADS"
+fi
+tap "مشاركة" && sleep 3 && shot report-share
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+step "Export from the cameras setup screen too"
+adb shell am start -n $PKG/.SetupActivity --ez export true > /dev/null 2>&1
+sleep 14
+shot report-ready-cams
+adb shell ls -l /sdcard/Download/CarUnit/ 2>&1 | tail -3
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_HOME
+alive
+
 step "Logs"
 adb logcat -d -b crash >> "$OUT/crash.txt" 2> /dev/null
 adb logcat -d -v threadtime 2> /dev/null | grep -E "carunit|AndroidRuntime|ActivityManager: (ANR|Process com.carunit)|FATAL" | tail -400 >> "$OUT/logcat.txt"

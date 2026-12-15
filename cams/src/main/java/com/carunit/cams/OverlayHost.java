@@ -196,6 +196,17 @@ final class OverlayHost implements Core.Watcher {
         h.refresh();
     }
 
+    /** For the report: what the windows are doing now. */
+    String state() {
+        long now = SystemClock.uptimeMillis();
+        return "via " + (viaAccessibility ? "accessibility" : "overlay permission") + " · type " + windowType
+                + " · bubble " + (bubbleShown ? "shown" : "hidden") + " · sign " + (signShown ? "shown" : "hidden")
+                + " · prompt " + (prompt != null ? "up " + (now - promptStart) / 1000 + "s" : "none")
+                + " · front app " + (knowFg ? fgPkg : "unknown") + " · in our app " + inApp
+                + " · launcher home shown " + homeShown + " (" + homePkg + ") · launcher card " + carHomeCard
+                + " · dim " + dim + (previewUntil > now ? " · previewing" : "");
+    }
+
     /** The launcher says its home screen came to the front (or left). */
     private boolean homeShown;
     private boolean knowFg;

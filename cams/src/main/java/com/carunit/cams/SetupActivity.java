@@ -43,6 +43,11 @@ public class SetupActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        // Opened with "export" (the test on the emulator does this): make the report right away.
+        if (getIntent().getBooleanExtra("export", false)) {
+            getIntent().removeExtra("export");
+            Export.start(this);
+        }
         Tracker.start(this, true);
         gpsHandler.removeCallbacks(gpsTick);
         gpsHandler.post(gpsTick);
@@ -202,8 +207,21 @@ public class SetupActivity extends Activity {
 
     /** The app's diary, newest first: what happened before this screen was opened. */
     private void diary(LinearLayout steps) {
-        TextView title = U.text(this, "سجل الأحداث (الأحدث فوق)", 16, U.TEXT, U.W_MEDIUM);
-        steps.addView(title, U.m(U.matchWrap(), 6, 14, 6, 6));
+        LinearLayout head = U.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = U.col(this);
+        texts.addView(U.text(this, "سجل الأحداث (الأحدث فوق)", 16, U.TEXT, U.W_MEDIUM), U.wrap());
+        TextView hint = U.text(this, "«تصدير» يجمع سجل الكاميرات وسجل الواجهة وحالة المسجل في ملف واحد ترسله للتشخيص.", 13, U.TEXT2, U.W_REGULAR);
+        hint.setSingleLine(false);
+        texts.addView(hint, U.m(U.wrap(), 0, 4, 0, 0));
+        head.addView(texts, U.weight(1f));
+        head.addView(U.button(this, "تصدير", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Export.start(SetupActivity.this);
+            }
+        }), U.m(U.wrap(), 14, 0, 0, 0));
+        steps.addView(head, U.m(U.matchWrap(), 6, 14, 6, 8));
         java.util.List<String> lines = Events.last(this, 80);
         StringBuilder b = new StringBuilder();
         for (int i = lines.size() - 1; i >= 0; i--) b.append(lines.get(i)).append('\n');
