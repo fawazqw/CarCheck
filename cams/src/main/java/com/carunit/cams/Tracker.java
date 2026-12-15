@@ -37,6 +37,8 @@ public class Tracker extends Service implements LocationListener {
     private double lastLat = 999;
     private double lastLng = 999;
     private int sameCount;
+    /** A "same spot" restart was done for this stop; another waits until the car moves. */
+    private boolean stillRestarted;
     private long startedAt;
     private long lastBeat;
     private int fixes;
@@ -197,10 +199,23 @@ public class Tracker extends Service implements LocationListener {
         lastNanos = nanos;
         lastLat = location.getLatitude();
         lastLng = location.getLongitude();
-        if (!sameSpot || location.getSpeed() > 0.5f) lastMove = now;
+        if (!sameSpot || location.getSpeed() > 0.5f) {
+            lastMove = now;
+            stillRestarted = false;
+        }
         sameCount = sameFix || (sameSpot && location.getSpeed() <= 0.5f) ? sameCount + 1 : 0;
-        if (sameFix && sameCount >= 5) restart("قراءة GPS ما تتغير");
-        else if (sameCount >= 60) restart("الموقع ثابت دقيقة كاملة");
+        if (sameFix && sameCount >= 5) {
+            restart("قراءة GPS ما تتغير");
+        } else if (sameCount >= 60) {
+            // Standing still (parked, at a light) gives the very same spot too: restart once per
+            // stop in case the receiver froze, not every minute while the car waits.
+            if (!stillRestarted) {
+                stillRestarted = true;
+                restart("الموقع ثابت دقيقة كاملة");
+            } else {
+                sameCount = 0;
+            }
+        }
         Core.get(this).onFix(location);
     }
 

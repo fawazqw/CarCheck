@@ -322,6 +322,39 @@ sleep 1
 adb shell input keyevent KEYCODE_HOME
 alive
 
+step "Launcher settings: the cameras section with the reopen switch"
+adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
+sleep 3
+for k in 1 2 3 4; do adb shell input swipe 960 620 960 140 400; sleep 1; done
+shot launcher-settings-cams
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+
+step "The unit closed the cameras app and blocks every way back but its screens: the launcher reopens it"
+# Link (binding) and Tracker (its service) refused, as the unit's power manager does.
+adb shell pm disable com.carunit.cams/.Link > /dev/null 2>&1
+adb shell pm disable com.carunit.cams/.Tracker > /dev/null 2>&1
+adb shell am force-stop $PKG
+sleep 2
+adb shell input keyevent KEYCODE_HOME
+sleep 10
+shot kick-first-try
+adb shell dumpsys activity activities 2> /dev/null | grep -m2 "mResumedActivity\|topResumedActivity"
+alive
+echo "-- launcher diary:"; adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | tail -8
+echo "-- cameras diary:"; adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | tail -5
+# Now its service may start (as on the unit after a tap): the next try, a minute on, brings it back.
+adb shell pm enable com.carunit.cams/.Tracker > /dev/null 2>&1
+sleep 64
+shot kick-second-try
+adb shell dumpsys activity activities 2> /dev/null | grep -m2 "mResumedActivity\|topResumedActivity"
+alive
+echo "-- launcher diary:"; adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | tail -10
+echo "-- cameras diary:"; adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | tail -8
+adb shell pm enable com.carunit.cams/.Link > /dev/null 2>&1
+sleep 8
+shot kick-linked-again
+
 step "Logs"
 adb logcat -d -b crash >> "$OUT/crash.txt" 2> /dev/null
 adb logcat -d -v threadtime 2> /dev/null | grep -E "carunit|AndroidRuntime|ActivityManager: (ANR|Process com.carunit)|FATAL" | tail -400 >> "$OUT/logcat.txt"

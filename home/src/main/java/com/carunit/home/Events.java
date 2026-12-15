@@ -74,13 +74,21 @@ final class Events {
             try {
                 byte[] b = new byte[(int) r.length()];
                 r.readFully(b);
-                return new String(b, StandardCharsets.UTF_8);
+                return clean(new String(b, StandardCharsets.UTF_8));
             } finally {
                 r.close();
             }
         } catch (Throwable t) {
             return "(couldn't read the diary: " + t + ")";
         }
+    }
+
+    /**
+     * The power can go while a line is being written (the car switched off): the file system then
+     * leaves a run of zero bytes. They are dropped when reading, and with them the cut line's gap.
+     */
+    private static String clean(String s) {
+        return s.indexOf((char) 0) < 0 ? s : s.replace(String.valueOf((char) 0), "");
     }
 
     /** The last n lines, reading only the end of the file (it can be a megabyte). */
@@ -94,9 +102,9 @@ final class Events {
             r.seek(len - want);
             byte[] b = new byte[(int) want];
             r.readFully(b);
-            String[] parts = new String(b, StandardCharsets.UTF_8).split("\n");
+            String[] parts = clean(new String(b, StandardCharsets.UTF_8)).split("\n");
             // When the read starts inside the file, its first piece is a cut line.
-            for (int i = want < len ? 1 : 0; i < parts.length; i++) if (!parts[i].isEmpty()) all.add(parts[i]);
+            for (int i = want < len ? 1 : 0; i < parts.length; i++) if (!parts[i].trim().isEmpty()) all.add(parts[i]);
         } finally {
             r.close();
         }

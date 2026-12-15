@@ -73,6 +73,11 @@ public class SetupActivity extends Activity {
         col.addView(section("الطقس"), U.matchWrap());
         col.addView(weatherCard(), U.matchWrap());
 
+        if (CamCard.installed(this)) {
+            col.addView(section("الكاميرات"), U.matchWrap());
+            col.addView(camsCard(), U.matchWrap());
+        }
+
         // The launcher's diary: what happened before this screen was opened (newest first).
         col.addView(section("سجل الأحداث"), U.matchWrap());
         LinearLayout exportRow = U.row(this);
@@ -318,6 +323,24 @@ public class SetupActivity extends Activity {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean on) {
                         Store.setWeatherOn(SetupActivity.this, on);
+                    }
+                }), U.matchWrap());
+        return card;
+    }
+
+    private View camsCard() {
+        LinearLayout card = U.col(this);
+        card.setBackground(U.box(0xFF0D0D0D, 0xFF1F1F1F, 18));
+        card.setPadding(U.u(20), U.u(10), U.u(20), U.u(10));
+        card.addView(toggle("إعادة تشغيل الكاميرات إذا انقفلت",
+                "المسجل يقفل تطبيق الكاميرات لما تطفي السيارة، وما يخليه يرجع لحاله. إذا ظهرت الواجهة والكاميرات مقفولة، "
+                        + "تفتحه لحظة بشاشة مخفية عشان يرجع يشتغل. طفّه إذا لقيت إعداد في المسجل يخليه يشتغل لحاله.",
+                Store.camsKick(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean on) {
+                        Store.setCamsKick(SetupActivity.this, on);
+                        Events.add(SetupActivity.this, "إعادة تشغيل الكاميرات: " + (on ? "شغّلتها" : "طفّيتها"));
                     }
                 }), U.matchWrap());
         return card;

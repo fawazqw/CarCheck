@@ -77,6 +77,16 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true" />
 
+        <!-- Opened by our launcher only, when the unit has closed this app: starts it and closes. -->
+        <activity
+            android:name=".WakeActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="com.carunit.permission.SHARED"
+            android:taskAffinity="com.carunit.cams.wake"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <service
             android:name=".CamService"
             android:exported="true"

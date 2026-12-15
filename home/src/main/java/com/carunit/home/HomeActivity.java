@@ -195,6 +195,9 @@ public class HomeActivity extends Activity {
                 + " · words this minute " + wordsThisMinute + " (fresh " + freshThisMinute + ")"
                 + " · woke the cameras " + (camsWoken == 0 ? "never" : (now - camsWoken) / 1000 + "s ago")
                 + " · last self-heal " + (lastHeal == 0 ? "never" : (now - lastHeal) / 1000 + "s ago")
+                + " · linked " + camsConnected + " · reopen " + (Store.camsKick(this) ? "on" : "off")
+                + " (this showing " + kicks + ", in all " + kicksTotal
+                + (lastKick == 0 ? "" : ", last " + (now - lastKick) / 1000 + "s ago") + ")"
                 + " · weather row " + (weatherRow != null && weatherRow.getVisibility() == View.VISIBLE ? "shown" : "hidden")
                 + " · music access " + !noAccess + " · clock set by the system " + timeSet;
     }
@@ -255,6 +258,9 @@ public class HomeActivity extends Activity {
         super.onResume();
         DimHost.startWithPermission(this);
         boolean cams = installed(CamCard.CAMS);
+        resumedAt = android.os.SystemClock.elapsedRealtime();
+        // Coming back from the cameras' hidden screen is not a new showing: keep its count.
+        if (lastKick == 0 || resumedAt - lastKick > 10_000L) kicks = 0;
         if (cams) {
             bindCams(getApplicationContext());
             tellCams(true);
@@ -302,11 +308,56 @@ public class HomeActivity extends Activity {
                 wakeCams();
                 lastCamWord = android.os.SystemClock.elapsedRealtime();
             }
+            kickCamsIfClosed();
             main.postDelayed(this, 5000);
         }
     };
 
     private long lastHeal;
+    private long resumedAt;
+    private long lastKick;
+    private int kicks;
+
+    /**
+     * The unit's power manager closes the cameras app when the car is switched off, and then
+     * refuses every way the launcher has of starting it (binding, its service, its boot word), so
+     * it stayed off until it was opened by hand. Opening one of its screens is allowed (it is what
+     * a tap on its icon does): a screen with nothing in it opens and closes at once. Only while
+     * the home screen is in front, a few seconds after it came up, once a minute, three times at
+     * most each time it comes up; and it can be switched off in the launcher settings.
+     */
+    private void kickCamsIfClosed() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!Store.camsKick(this) || camsConnected || !installed(CamCard.CAMS)) return;
+        if (now - resumedAt < 4_500L || now - lastCamWord < 5_000L) return;
+        if (kicks >= 3 || (lastKick != 0 && now - lastKick < 60_000L)) return;
+        lastKick = now;
+        kicks++;
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".WakeActivity"));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+            startActivity(i);
+            overridePendingTransition(0, 0);
+            kicksTotal++;
+            Events.add(this, "الكاميرات مقفولة: فتحتها بشاشة مخفية (المحاولة " + kicks + ")");
+        } catch (android.content.ActivityNotFoundException e) {
+            Events.add(this, "الكاميرات مقفولة، وتطبيقها قديم ما فيه الشاشة المخفية");
+            kicks = 3;
+        } catch (Throwable t) {
+            Events.add(this, "ما قدرت أفتح الكاميرات: " + t);
+        }
+        // Once it runs, the unit lets the launcher bind to it again.
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!camsBound) bindCams(getApplicationContext());
+            }
+        }, 2500);
+    }
+
+    static int kicksTotal;
 
     private void listenCams() {
         if (camReceiverOn) {
@@ -340,23 +391,28 @@ public class HomeActivity extends Activity {
     }
 
     static boolean camsBound;
+    /** The cameras app's process is running and linked (its Link service answered). */
+    static volatile boolean camsConnected;
 
     private static final android.content.ServiceConnection CAMS_LINK = new android.content.ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName n, android.os.IBinder b) {
             // nothing to call: being bound keeps the cameras app running
+            camsConnected = true;
             if (boundWith != null) Events.add(boundWith, "الارتباط بالكاميرات: متصل");
         }
 
         @Override
         public void onServiceDisconnected(ComponentName n) {
             // Android binds it again when it comes back
+            camsConnected = false;
             if (boundWith != null) Events.add(boundWith, "الارتباط بالكاميرات: انقطع (التطبيق انقفل)");
         }
 
         @Override
         public void onBindingDied(ComponentName n) {
             // Force-stopped ("close all apps"): bind again on the next check.
+            camsConnected = false;
             if (boundWith != null) Events.add(boundWith, "الارتباط بالكاميرات: مات، بعيد الربط");
             unbindCams();
         }
@@ -367,6 +423,7 @@ public class HomeActivity extends Activity {
     private static void unbindCams() {
         Context c = boundWith;
         camsBound = false;
+        camsConnected = false;
         boundWith = null;
         if (c != null) {
             try {

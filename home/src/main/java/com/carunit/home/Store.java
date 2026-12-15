@@ -22,6 +22,9 @@ final class Store {
     static boolean clockSeconds(Context c) { return sp(c).getBoolean("clockSeconds", true); }
     static void setClockSeconds(Context c, boolean v) { sp(c).edit().putBoolean("clockSeconds", v).apply(); }
     static boolean weatherOn(Context c) { return sp(c).getBoolean("weatherOn", true); }
+    /** Reopen the cameras app when the unit has closed it (a screen that opens and closes at once). */
+    static boolean camsKick(Context c) { return sp(c).getBoolean("camsKick", true); }
+    static void setCamsKick(Context c, boolean v) { sp(c).edit().putBoolean("camsKick", v).apply(); }
     static void setWeatherOn(Context c, boolean v) { sp(c).edit().putBoolean("weatherOn", v).apply(); }
 
     /** The zone and a recent time the clock showed (so a restart can tell when they are not set yet). */
