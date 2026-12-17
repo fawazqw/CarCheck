@@ -131,6 +131,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
             @Override
             public void run() {
                 long now = System.currentTimeMillis();
+                Events.add(app, "جوابك عن " + id + (stale ? " (لازالت موجودة؟)" : " (فيه كاميرا؟)") + ": " + (yes ? "نعم" : "لا"));
                 if (yes) store.setConfirmed(id, true, now);
                 else if (stale) store.setConfirmed(id, false, now);
                 // "No camera": with "once per site", leave it alone for 30 days.
@@ -218,20 +219,11 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         });
     }
 
-    private String lastAlertId;
     private int lastLimit = -1;
     private long lastOverNote;
 
-    /** Diary lines for a drive: each camera alert and its end, each limit change, speeding past detection. */
+    /** Diary lines for a drive (the engine writes the alerts): each limit change, speeding past detection. */
     private void note(Engine.Live l) {
-        String id = l.alert != null && l.alert.site != null ? l.alert.site.id : null;
-        if (id != null && !id.equals(lastAlertId)) {
-            Events.add(app, "تنبيه: " + Site.typeName(l.alert.site.type) + " " + id + " على بعد " + l.alert.dist + " م · سرعتك "
-                    + Math.round(l.kmh) + " · الرصد " + l.alert.detect + (l.alert.maybe ? " · محتمل" : "") + (l.alert.muted ? " · مكتوم" : ""));
-        } else if (id == null && lastAlertId != null) {
-            Events.add(app, "انتهى تنبيه " + lastAlertId + " · سرعتك " + Math.round(l.kmh));
-        }
-        lastAlertId = id;
         if (l.hasFix && l.limit != lastLimit) {
             if (lastLimit >= 0) {
                 Events.add(app, "صار الحد " + (l.limit > 0 ? String.valueOf(l.limit) : "—") + " (كان " + (lastLimit > 0 ? String.valueOf(lastLimit) : "—")
@@ -258,6 +250,9 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         c.sounds = Prefs.sounds(app);
         c.limitHold = Prefs.limitHold(app);
         c.limitSwitch = Prefs.limitSwitch(app);
+        c.distBySpeed = Prefs.distBySpeed(app);
+        for (int b = 0; b < c.speedDist.length; b++) c.speedDist[b] = Prefs.speedDist(app, b);
+        c.roadFocus = Prefs.roadFocus(app);
         return c;
     }
 
@@ -274,6 +269,11 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
     @Override
     public void sound(int kind, int type) {
         beeper.play(kind, type);
+    }
+
+    @Override
+    public void info(String what) {
+        Events.add(app, what);
     }
 
     @Override

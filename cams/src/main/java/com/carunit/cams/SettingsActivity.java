@@ -125,8 +125,48 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
 
     private static final int[] RECHECK = {7, 14, 30, 90, 0};
 
+    private static final String[] BAND_NAMES = {"60 وأقل", "70 و 80", "90 و 100", "110 و 120", "130 وفوق"};
+
     private LinearLayout alerts() {
         LinearLayout c = U.col(this);
+        addRow(c, "ينبه بس للكاميرات اللي على طريقك", toggle("على طريقك", Prefs.roadFocus(this), new Widgets.IntChange() {
+            @Override
+            public void on(int v) {
+                Prefs.setRoadFocus(SettingsActivity.this, v == 1);
+            }
+        }));
+        TextView focusHint = U.text(this, "يتتبع الطريق اللي أنت عليه قدّامك، فالكاميرا اللي على طريق موازي أو بعد تقاطع لازم تلف عنده ما تنبه. "
+                + "طفّه إذا حسّيت إنه فوّت تنبيه.", 13, U.TEXT3, U.W_REGULAR);
+        focusHint.setSingleLine(false);
+        c.addView(focusHint, U.m(U.matchWrap(), 2, 0, 2, 8));
+
+        final LinearLayout bands = U.col(this);
+        addStack(c, "مسافة بداية التنبيه", Widgets.segmented(this, new String[]{"حسب سرعة الطريق", "ثابتة لكل نوع"},
+                Prefs.distBySpeed(this) ? 0 : 1, new Widgets.IntChange() {
+                    @Override
+                    public void on(int v) {
+                        Prefs.setDistBySpeed(SettingsActivity.this, v == 0);
+                        bands.setVisibility(v == 0 ? View.VISIBLE : View.GONE);
+                    }
+                }));
+        for (int b = 0; b < BAND_NAMES.length; b++) {
+            final int band = b;
+            addRow(bands, "طريق سرعته " + BAND_NAMES[b], Widgets.stepper(this, 100, 3000, 100, Prefs.speedDist(this, b), "م",
+                    new Widgets.IntChange() {
+                        @Override
+                        public void on(int v) {
+                            Prefs.setSpeedDist(SettingsActivity.this, band, v);
+                        }
+                    }));
+        }
+        TextView bandHint = U.text(this, "سرعة الطريق من الكاميرا نفسها، وإذا ما لها فمن حد الطريق اللي أنت عليه. "
+                + "والكاميرا اللي ما يُعرف لها سرعة تاخذ المسافة الثابتة لنوعها تحت.", 13, U.TEXT3, U.W_REGULAR);
+        bandHint.setSingleLine(false);
+        bands.addView(bandHint, U.m(U.matchWrap(), 2, 0, 2, 4));
+        bands.setVisibility(Prefs.distBySpeed(this) ? View.VISIBLE : View.GONE);
+        c.addView(bands, U.matchWrap());
+
+        section(c, "الأنواع والمسافة الثابتة لكل نوع");
         int[] types = {Site.SPEED, Site.FIXED, Site.BELT, Site.SIGNAL};
         String[] names = {"سرعة متنقلة", "سرعة ثابتة", "حزام وجوال", "الإشارات"};
         for (int i = 0; i < types.length; i++) {

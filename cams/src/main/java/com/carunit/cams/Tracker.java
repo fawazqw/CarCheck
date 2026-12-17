@@ -9,6 +9,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -27,6 +28,12 @@ public class Tracker extends Service implements LocationListener {
     static volatile long lastCallback;
     static volatile long lastMove;
     static volatile float lastSpeed = -1f;
+    /** Satellites used in the last fix and seen, and the last reading's accuracy (for the diary). */
+    static volatile int satUsed = -1;
+    static volatile int satSeen = -1;
+    static volatile float lastAccuracy = -1f;
+    private GnssStatus.Callback gnss;
+
     static volatile int restarts;
     static volatile long lastRestart;
     static volatile String lastWhy = "";
@@ -37,6 +44,9 @@ public class Tracker extends Service implements LocationListener {
     private double lastLat = 999;
     private double lastLng = 999;
     private int sameCount;
+    /** Wait before restarting a receiver that went quiet after giving readings; doubles each time. */
+    private long quietWait = 20_000L;
+    private static final long COLD_WAIT = 240_000L;
     /** A "same spot" restart was done for this stop; another waits until the car moves. */
     private boolean stillRestarted;
     private long startedAt;
@@ -96,6 +106,24 @@ public class Tracker extends Service implements LocationListener {
         }
         lastCallback = SystemClock.elapsedRealtime();
         watch.postDelayed(watchdog, 10_000L);
+        try {
+            gnss = new GnssStatus.Callback() {
+                @Override
+                public void onSatelliteStatusChanged(GnssStatus st) {
+                    int used = 0;
+                    for (int i = 0; i < st.getSatelliteCount(); i++) if (st.usedInFix(i)) used++;
+                    satUsed = used;
+                    satSeen = st.getSatelliteCount();
+                }
+            };
+            lm.registerGnssStatusCallback(gnss, new Handler(Looper.getMainLooper()));
+        } catch (Throwable ignored) {
+            gnss = null;
+        }
+    }
+
+    private static String sats() {
+        return satSeen < 0 ? "؟" : satUsed + "/" + satSeen;
     }
 
     /**
@@ -106,7 +134,16 @@ public class Tracker extends Service implements LocationListener {
         @Override
         public void run() {
             long now = SystemClock.elapsedRealtime();
-            if (now - lastCallback > 20_000L) restart("ما وصلت قراءات من GPS");
+            long quiet = now - lastCallback;
+            if (!firstFix) {
+                // After the unit was off the receiver starts cold: finding the satellites takes
+                // minutes, and asking it again starts that over (it once took eight minutes
+                // because of restarts every 20 s). Give it four minutes each time.
+                if (quiet > COLD_WAIT) restart("ما فيه قراءة GPS من 4 دقايق");
+            } else if (quiet > quietWait) {
+                restart("ما وصلت قراءات من GPS");
+                quietWait = Math.min(quietWait * 2, COLD_WAIT);
+            }
             // Once a minute: what came in and what went out.
             if (now - lastBeat >= 60_000L) {
                 lastBeat = now;
@@ -116,7 +153,8 @@ public class Tracker extends Service implements LocationListener {
                         + " · كلمات الواجهة " + HomeShown.heard + " · الرئيسية ظاهرة " + App.yesNo(Prefs.homeShown(Tracker.this))
                         + " · السرعة " + Math.round(l.kmh) + " · الحد " + (l.limit > 0 ? l.limit : "—")
                         + " · النوافذ " + (h == null ? "ما فيه" : h.viaAccessibility ? "إمكانية الوصول" : "فوق التطبيقات")
-                        + " · معالجة " + Core.lastStepMs + " مث");
+                        + " · معالجة " + Core.lastStepMs + " مث"
+                        + " · أقمار " + sats() + (lastAccuracy >= 0 ? " · دقة " + Math.round(lastAccuracy) + " م" : ""));
                 fixes = 0;
                 Shared.sent = 0;
                 Shared.sentFresh = 0;
@@ -152,7 +190,8 @@ public class Tracker extends Service implements LocationListener {
     static void nudge() {
         Tracker t = self;
         if (t == null) return;
-        if (SystemClock.elapsedRealtime() - lastMove > 10_000L) t.restart("تشغيل السيارة");
+        // Only when readings stopped coming, never while the receiver is still finding satellites.
+        if (t.firstFix && SystemClock.elapsedRealtime() - lastCallback > 5_000L) t.restart("تشغيل السيارة");
     }
 
     @Override
@@ -170,6 +209,7 @@ public class Tracker extends Service implements LocationListener {
         OverlayHost.serviceGone(this);
         try {
             if (lm != null) lm.removeUpdates(this);
+            if (lm != null && gnss != null) lm.unregisterGnssStatusCallback(gnss);
         } catch (Throwable ignored) {
             // already removed
         }
@@ -187,11 +227,14 @@ public class Tracker extends Service implements LocationListener {
         long now = SystemClock.elapsedRealtime();
         if (!firstFix) {
             firstFix = true;
-            Events.add(this, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث");
+            Events.add(this, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث · أقمار " + sats()
+                    + " · دقة " + Math.round(location.getAccuracy()) + " م");
         }
         lastCallback = now;
+        quietWait = 20_000L;
         fixes++;
         lastSpeed = location.hasSpeed() ? location.getSpeed() * 3.6f : -1f;
+        lastAccuracy = location.hasAccuracy() ? location.getAccuracy() : -1f;
         // The same reading again (same fix time, or the very same spot without speed for a minute): stale.
         long nanos = location.getElapsedRealtimeNanos();
         boolean sameFix = nanos != 0 && nanos == lastNanos;

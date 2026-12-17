@@ -72,6 +72,17 @@ final class Prefs {
     static void setLimitHold(Context c, int v) { put(c, "limitHold", v); }
 
     static int limitSwitch(Context c) { return sp(c).getInt("limitSwitch", 3000); }
+
+    /** Alert distance by the road's speed (bands up to 60, 80, 100, 120, over 120) instead of by type. */
+    static final int[] DEFAULT_SPEED_DIST = {250, 300, 700, 1200, 2000};
+    static boolean distBySpeed(Context c) { return sp(c).getBoolean("distBySpeed", true); }
+    static void setDistBySpeed(Context c, boolean v) { sp(c).edit().putBoolean("distBySpeed", v).apply(); }
+    static int speedDist(Context c, int band) { return sp(c).getInt("speedDist" + band, DEFAULT_SPEED_DIST[band]); }
+    static void setSpeedDist(Context c, int band, int v) { put(c, "speedDist" + band, v); }
+
+    /** Alert only for cameras on the road the car is on. */
+    static boolean roadFocus(Context c) { return sp(c).getBoolean("roadFocus", true); }
+    static void setRoadFocus(Context c, boolean v) { sp(c).edit().putBoolean("roadFocus", v).apply(); }
     static void setLimitSwitch(Context c, int v) { put(c, "limitSwitch", v); }
 
     /** When a potential site may be asked about again (per site), and when the last question was. */
