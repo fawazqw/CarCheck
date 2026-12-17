@@ -33,6 +33,7 @@ jobs:
           done
           ls -la home/src/main/assets/fonts cams/src/main/assets/fonts
       - name: Build the Hail region roads (OpenStreetMap, ODbL)
+        timeout-minutes: 25
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -40,7 +41,7 @@ jobs:
           mkdir -p cams/src/main/assets/roads
           ok=0
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-          if curl -fsSL --retry 5 --retry-delay 15 --retry-all-errors -o /tmp/gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf; then
+          if curl -fsSL --retry 3 --retry-delay 15 --retry-all-errors --connect-timeout 30 --speed-limit 100000 --speed-time 60 --max-time 600 -o /tmp/gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf; then
             ls -la /tmp/gcc.osm.pbf
             osmium extract -b 39.3,25.3,44.6,29.3 /tmp/gcc.osm.pbf -o /tmp/hail.osm.pbf --overwrite \
               && osmium tags-filter /tmp/hail.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,road,residential,living_street -o /tmp/roads.osm.pbf --overwrite \
@@ -53,7 +54,7 @@ jobs:
           if [ "$ok" != 1 ]; then
             echo "OpenStreetMap download failed: taking the roads from an earlier release"
             for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=20" -q '.[].tag_name'); do
-              curl -fsSL -o /tmp/prev.apk "https://github.com/${{ github.repository }}/releases/download/$tag/CarCams.apk" || continue
+              curl -fsSL --connect-timeout 30 --max-time 300 -o /tmp/prev.apk "https://github.com/${{ github.repository }}/releases/download/$tag/CarCams.apk" || continue
               unzip -p /tmp/prev.apk assets/roads/hail.bin > cams/src/main/assets/roads/hail.bin 2> /dev/null
               if [ -s cams/src/main/assets/roads/hail.bin ]; then
                 echo "roads map from $tag"
