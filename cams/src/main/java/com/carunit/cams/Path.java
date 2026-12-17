@@ -10,7 +10,9 @@ import java.util.Set;
  * the ways that carry that road on (the same way in the next tile, the same name, or for an
  * unnamed road the way going on nearly straight), up to a distance. A camera counts as being on
  * the car's road when it is close to this line, so a camera on a parallel road, or one that is
- * straight ahead but behind a junction the car would have to turn at, does not alert.
+ * straight ahead but behind a junction the car would have to turn at, does not alert. The line
+ * stops at a roundabout: the car can leave it by any exit, so a camera after it alerts once the
+ * car is out on that camera's road.
  * Plain Java so it can be tested off the device.
  */
 final class Path {
@@ -92,18 +94,8 @@ final class Path {
         Roads.Way cw = way;
         int hops = 0;
         double arrive = fwd ? segBearing : (segBearing + 180) % 360;
-        if (closedRing(way)) {
-            // In a roundabout: out by the exit that goes on the way the car came in.
-            List<Roads.Way> near = new ArrayList<>();
-            roads.ways(Roads.DETAIL, lat - 0.0008, lng - 0.0008, lat + 0.0008, lng + 0.0008, near);
-            Next n = ringExit(near, way, way, k, heading, Roads.key(way), false);
-            if (n == null) return p;
-            if (n.via != null) for (double[] v : n.via) p.add(v[0], v[1]);
-            cw = n.way;
-            step = n.step;
-            idx = n.index + step;
-            p.keys.add(Roads.key(cw));
-        }
+        // In a roundabout: which exit is not known yet.
+        if (roundabout(way)) return p;
         while (p.length < maxDist) {
             while (idx >= 0 && idx < cw.lat.length && p.length < maxDist) {
                 p.add(cw.lat[idx] / 1e6, cw.lng[idx] / 1e6);
@@ -114,8 +106,7 @@ final class Path {
             arrive = p.lastBearing(arrive);
             Next n = next(roads, cw, cw.lat[endIdx], cw.lng[endIdx], arrive);
             if (n == null) break;
-            // Round a roundabout or over a junction: the points in between, then the way that goes on.
-            if (n.via != null) for (double[] v : n.via) p.add(v[0], v[1]);
+            // Over a junction to where the same road goes on.
             if (n.jump) p.add(n.way.lat[n.index] / 1e6, n.way.lng[n.index] / 1e6);
             cw = n.way;
             step = n.step;
@@ -129,9 +120,8 @@ final class Path {
         Roads.Way way;
         int index;
         int step;
-        /** The point of index is not where the last way ended: add it (and via before it). */
+        /** The point of index is not where the last way ended: add it. */
         boolean jump;
-        List<double[]> via;
     }
 
     /** The way that carries the road on from a point, or null where the road ends or splits off. */
@@ -144,11 +134,15 @@ final class Path {
         boolean named = from.name >= 0;
         Next best = null;
         double bestScore = Double.MAX_VALUE;
-        // Into a roundabout: out by the exit that carries the road on.
-        Next round = roundabout(ways, from, eLat, eLng, arrive, fromKey, named);
-        if (round != null) return round;
+        // Into a roundabout: the road ahead ends here (any exit can be taken).
         for (Roads.Way w : ways) {
-            if (w == from || closedRing(w)) continue;
+            if (w == from || !roundabout(w)) continue;
+            for (int i = 0; i < w.lat.length; i++) {
+                if (Math.abs(w.lat[i] - eLat) <= JOIN && Math.abs(w.lng[i] - eLng) <= JOIN) return null;
+            }
+        }
+        for (Roads.Way w : ways) {
+            if (w == from) continue;
             if (eLat < w.minLat - JOIN || eLat > w.maxLat + JOIN || eLng < w.minLng - JOIN || eLng > w.maxLng + JOIN) continue;
             for (int i = 0; i < w.lat.length; i++) {
                 if (Math.abs(w.lat[i] - eLat) > JOIN || Math.abs(w.lng[i] - eLng) > JOIN) continue;
@@ -185,68 +179,13 @@ final class Path {
                 && Math.abs(w.lat[0] - w.lat[n - 1]) <= JOIN && Math.abs(w.lng[0] - w.lng[n - 1]) <= JOIN;
     }
 
-    /**
-     * Into a roundabout (a closed one-way ring): out by the exit that goes on most nearly the way
-     * the car came in (the same road name first), with the ring's points on the way round.
-     */
-    private static Next roundabout(List<Roads.Way> near, Roads.Way from, int eLat, int eLng, double arrive, String fromKey, boolean named) {
-        for (Roads.Way ring : near) {
-            if (ring == from || !closedRing(ring)) continue;
-            int n = ring.lat.length;
-            int entry = -1;
-            for (int i = 0; i < n - 1; i++) {
-                if (Math.abs(ring.lat[i] - eLat) <= JOIN && Math.abs(ring.lng[i] - eLng) <= JOIN) {
-                    entry = i;
-                    break;
-                }
-            }
-            if (entry < 0) continue;
-            Next best = ringExit(near, ring, from, entry, arrive, fromKey, named);
-            if (best != null) return best;
-        }
-        return null;
-    }
-
-    private static Next ringExit(List<Roads.Way> near, Roads.Way ring, Roads.Way from, int entry, double arrive, String fromKey, boolean named) {
-        int n = ring.lat.length;
-        Next best = null;
-        double bestScore = Double.MAX_VALUE;
-        List<double[]> arc = new ArrayList<>();
-        for (int s = 1; s < n - 1; s++) {
-            int v = (entry + s) % (n - 1);
-            arc.add(new double[] {ring.lat[v] / 1e6, ring.lng[v] / 1e6});
-            for (Roads.Way w : near) {
-                if (w == ring || w == from || w.id == ring.id) continue;
-                for (int i = 0; i < w.lat.length; i++) {
-                    if (Math.abs(w.lat[i] - ring.lat[v]) > JOIN || Math.abs(w.lng[i] - ring.lng[v]) > JOIN) continue;
-                    for (int dir = -1; dir <= 1; dir += 2) {
-                        int j = i + dir;
-                        if (j < 0 || j >= w.lat.length) continue;
-                        if ((w.flags & Roads.ONEWAY) != 0 && dir < 0) continue;
-                        if ((w.flags & Roads.ONEWAY_BACK) != 0 && dir > 0) continue;
-                        double b = Geo.bearing(w.lat[i] / 1e6, w.lng[i] / 1e6, w.lat[j] / 1e6, w.lng[j] / 1e6);
-                        double turn = Geo.diff(b, arrive);
-                        if (turn > 120) continue;
-                        boolean sameName = named && Roads.key(w).equals(fromKey);
-                        double score = turn - (sameName ? 90 : 0);
-                        if (score < bestScore) {
-                            bestScore = score;
-                            if (best == null) best = new Next();
-                            best.way = w;
-                            best.index = i;
-                            best.step = dir;
-                            best.via = new ArrayList<>(arc);
-                        }
-                    }
-                }
-            }
-        }
-        return best;
+    static boolean roundabout(Roads.Way w) {
+        return (w.flags & Roads.ROUNDABOUT) != 0 || closedRing(w);
     }
 
     /**
      * A named road that stops at a junction and goes on under the same name a little further
-     * (a split roundabout, the two sides of a divided road meeting): over to it, up to 150 m.
+     * (the two sides of a divided road meeting): over to it, up to 150 m.
      */
     private static Next sameName(Roads roads, Roads.Way from, double lat, double lng, double arrive, String fromKey) {
         List<Roads.Way> ways = new ArrayList<>();

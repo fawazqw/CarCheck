@@ -258,7 +258,7 @@ final class Engine {
                 if (focus) {
                     if (road == null) road = path(roads, lat, lng, maxDist + 100, now);
                     if (road != null && !onRoad(road, s, d, kmh)) {
-                        if (ahead(s, d, lat, lng)) {
+                        if (d >= 100 && ahead(s, d, lat, lng)) {
                             note("skip " + s.id, now, "تجاهلت " + Site.typeName(s.type) + " " + s.id + " على بعد " + Math.round(d)
                                     + " م: مو على طريقك (" + (roadName.isEmpty() ? "—" : roadName) + ")");
                         }

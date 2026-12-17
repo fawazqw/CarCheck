@@ -23,7 +23,7 @@ CLASS = {
     'unclassified': 5, 'road': 5,
     'residential': 6, 'living_street': 6,
 }
-ONEWAY, ONEWAY_BACK, LINK = 1, 2, 4
+ONEWAY, ONEWAY_BACK, LINK, ROUNDABOUT = 1, 2, 4, 8
 
 
 def load(src):
@@ -75,6 +75,8 @@ def load(src):
                 flags |= ONEWAY
             if hw.endswith('_link'):
                 flags |= LINK
+            if props.get('junction') in ('roundabout', 'circular'):
+                flags |= ROUNDABOUT
             ways.append((wid, idx, CLASS[hw], flags, pts))
     return name_list, ways
 

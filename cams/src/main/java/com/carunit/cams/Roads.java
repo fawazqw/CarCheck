@@ -32,6 +32,8 @@ final class Roads {
     static final int ONEWAY = 1;
     static final int ONEWAY_BACK = 2;
     static final int LINK = 4;
+    /** Part of a roundabout (maps built before this flag: a closed one-way ring is one too). */
+    static final int ROUNDABOUT = 8;
 
     static final int OVERVIEW = 0;
     static final int DETAIL = 1;
