@@ -122,8 +122,8 @@ public class DriveActivity extends Activity implements Core.Watcher {
             }
         });
         ((TextView) limit.getChildAt(limit.getChildCount() - 1)).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, U.u(22));
-        btns.addView(limit, new LinearLayout.LayoutParams(0, U.u(72), 1.6f));
-        btns.addView(Screen.button(this, Ico.PIN_PLUS, "احفظ كاميرا", false, new View.OnClickListener() {
+        btns.addView(limit, new LinearLayout.LayoutParams(0, U.u(72), 1.5f));
+        btns.addView(Screen.button(this, Ico.PIN_PLUS, "كاميرا", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Engine.Live l = core.live();
@@ -133,7 +133,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
                 }
                 SiteDialog.show(DriveActivity.this, null, l.lat, l.lng, l.moving ? Math.round(l.heading) : -1);
             }
-        }), U.m(new LinearLayout.LayoutParams(0, U.u(72), 1.2f), 8, 0, 0, 0));
+        }), U.m(new LinearLayout.LayoutParams(0, U.u(72), 1.1f), 8, 0, 0, 0));
         btns.addView(Screen.button(this, -1, "خروج", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {

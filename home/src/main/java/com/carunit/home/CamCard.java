@@ -144,6 +144,7 @@ final class CamCard {
         root.addView(near, U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(78)));
 
         root.setClickable(true);
+        root.setContentDescription("كرت الكاميرات");
         root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

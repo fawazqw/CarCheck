@@ -23,7 +23,9 @@ shot() {
 dump() {
     local i
     for i in 1 2 3; do
-        if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
+        # A screen that keeps moving gives no dump, and the last file would be read as this one.
+        adb shell rm -f /sdcard/ui.xml > /dev/null 2>&1
+        if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb shell ls /sdcard/ui.xml > /dev/null 2>&1; then
             adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2> /dev/null && return 0
         fi
         sleep 1
@@ -225,7 +227,6 @@ for i in "${!ROUTE[@]}"; do
         75) shot maybe-bubble ;;
         84) adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1 ;;
         88) shot drive-screen ;;
-        89) tap "حد سرعة" && shot limit-sheet && tap "90" && tap "الاتجاهين" && shot limit-chosen && tap "حفظ" && shot limit-saved && tap "تراجع" ;;
         91) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
         97) shot asked-after-passing ;;
         99) adb shell input tap 405 403 ;;  # «فيه كاميرا» on the question
@@ -241,15 +242,40 @@ sleep 3
 shot main-after-drive
 alive
 
-step "Long press on the launcher's card: the speed limit sheet over the home screen"
+step "Speed limit sheet: drive mode's big button, then a long press on the launcher's card"
+# Standing at the end of the route, a fresh fix every second (nothing alerting or flashing,
+# so the screens can be read).
+read -r lat lng <<< "${ROUTE[$((${#ROUTE[@]} - 1))]}"
+( for k in $(seq 1 120); do adb emu geo fix "$lng" "$lat" 700 10 0 > /dev/null 2>&1; sleep 1; done ) &
+standing=$!
+sleep 3
+adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1
+sleep 3
+shot drive-buttons
+if tap "حد سرعة"; then
+    sleep 1
+    shot limit-sheet
+    tap "90" && tap "اتجاهي" && shot limit-chosen
+    tap "حفظ" && shot limit-saved
+    tap "تراجع" && shot limit-undone
+fi
+sleep 2
+back
 adb shell input keyevent KEYCODE_HOME
-for i in 105 106 107 108; do read -r lat lng <<< "${ROUTE[$i]}"; geo "$lat" "$lng"; sleep 1; done
-sleep 1
-hold "كم/س" contains && shot limit-from-card
+sleep 3
+shot launcher-standing
+if ! hold "كرت الكاميرات"; then
+    echo "card not in the dump: pressing where it shows"
+    adb shell input swipe 440 611 440 611 1200
+    sleep 2
+fi
+shot limit-from-card
 tap "حفظ" && shot limit-from-card-saved && tap "تم"
 sleep 1
 shot launcher-after-limit
-adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep "حد سرعة" | tail -8
+kill "$standing" 2> /dev/null
+adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep -E "حد سرعة|ضغطة طويلة" | tail -10
+adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | grep -E "ضغطة طويلة|نافذة حد" | tail -3
 
 step "Speed sign only: the countdown inside the sign"
 adb shell am start -n $PKG/.SettingsActivity > /dev/null 2>&1
