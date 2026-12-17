@@ -157,6 +157,24 @@ final class CamCard {
                 }
             }
         });
+        // A long press: a speed limit point from here (the cameras app takes the place at once).
+        root.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                Intent i = new Intent();
+                i.setComponent(new android.content.ComponentName(CAMS, CAMS + ".LimitActivity"));
+                i.putExtra("from", "كرت الواجهة");
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                try {
+                    v.getContext().startActivity(i);
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    Events.add(v.getContext(), "ضغطة طويلة على الكرت: نافذة حد السرعة");
+                } catch (Throwable t) {
+                    Events.add(v.getContext(), "ما قدرت أفتح نافذة حد السرعة: " + t);
+                }
+                return true;
+            }
+        });
     }
 
     /** Fills the card from the cameras app's broadcast; returns false when there is nothing to show. */

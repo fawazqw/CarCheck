@@ -109,7 +109,21 @@ public class DriveActivity extends Activity implements Core.Watcher {
         p.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
         LinearLayout btns = U.row(this);
-        btns.addView(Screen.button(this, Ico.PIN_PLUS, "احفظ هنا", true, new View.OnClickListener() {
+        // The big one: a speed limit point from here, place and direction taken on the press.
+        LinearLayout limit = Screen.button(this, Ico.LIMIT, "حد سرعة", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Engine.Live l = core.live();
+                if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
+                    Screen.toast(DriveActivity.this, "ما فيه إشارة GPS الحين");
+                    return;
+                }
+                LimitActivity.open(DriveActivity.this, l);
+            }
+        });
+        ((TextView) limit.getChildAt(limit.getChildCount() - 1)).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, U.u(22));
+        btns.addView(limit, new LinearLayout.LayoutParams(0, U.u(72), 1.6f));
+        btns.addView(Screen.button(this, Ico.PIN_PLUS, "احفظ كاميرا", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Engine.Live l = core.live();
@@ -119,24 +133,13 @@ public class DriveActivity extends Activity implements Core.Watcher {
                 }
                 SiteDialog.show(DriveActivity.this, null, l.lat, l.lng, l.moving ? Math.round(l.heading) : -1);
             }
-        }), new LinearLayout.LayoutParams(0, U.u(51), 1.25f));
-        btns.addView(Screen.button(this, -1, "حد الطريق", false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Engine.Live l = core.live();
-                if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
-                    Screen.toast(DriveActivity.this, "ما فيه إشارة GPS الحين");
-                    return;
-                }
-                SiteDialog.quickLimit(DriveActivity.this, l.lat, l.lng, Math.round(l.heading), l.limit);
-            }
-        }), U.m(new LinearLayout.LayoutParams(0, U.u(51), 1.25f), 8, 0, 0, 0));
+        }), U.m(new LinearLayout.LayoutParams(0, U.u(72), 1.2f), 8, 0, 0, 0));
         btns.addView(Screen.button(this, -1, "خروج", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 finish();
             }
-        }), U.m(new LinearLayout.LayoutParams(0, U.u(51), 1f), 8, 0, 0, 0));
+        }), U.m(new LinearLayout.LayoutParams(0, U.u(72), 0.8f), 8, 0, 0, 0));
         p.addView(btns, U.matchWrap());
         root.addView(p, new LinearLayout.LayoutParams(U.u(400), MATCH));
         return root;

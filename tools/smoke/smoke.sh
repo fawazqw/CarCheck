@@ -49,6 +49,18 @@ crashed() {
     adb logcat -d -b crash 2> /dev/null | grep -c "Process: com.carunit"
 }
 back() { adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
+hold() { # a long press on a node found by its text
+    dump || { echo "no UI dump"; return 1; }
+    local xy
+    if ! xy=$(python3 "$DIR/find.py" "$OUT/ui.xml" "$1" "${2:-exact}"); then
+        echo "NOT ON SCREEN: $1"
+        cp "$OUT/ui.xml" "$OUT/missing-$n.xml"
+        return 1
+    fi
+    echo "hold «$1» at $xy"
+    adb shell input swipe $xy $xy 1200
+    sleep 2
+}
 
 GEO_FULL=1
 geo() { # lat lng; the emulator passes the speed on as metres a second: 35 is 126 km/h
@@ -213,7 +225,7 @@ for i in "${!ROUTE[@]}"; do
         75) shot maybe-bubble ;;
         84) adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1 ;;
         88) shot drive-screen ;;
-        89) tap "حد الطريق" && shot limit-here && back ;;
+        89) tap "حد سرعة" && shot limit-sheet && tap "90" && tap "الاتجاهين" && shot limit-chosen && tap "حفظ" && shot limit-saved && tap "تراجع" ;;
         91) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
         97) shot asked-after-passing ;;
         99) adb shell input tap 405 403 ;;  # «فيه كاميرا» on the question
@@ -228,6 +240,16 @@ adb shell am start -n $PKG/.MainActivity > /dev/null 2>&1
 sleep 3
 shot main-after-drive
 alive
+
+step "Long press on the launcher's card: the speed limit sheet over the home screen"
+adb shell input keyevent KEYCODE_HOME
+for i in 105 106 107 108; do read -r lat lng <<< "${ROUTE[$i]}"; geo "$lat" "$lng"; sleep 1; done
+sleep 1
+hold "كم/س" contains && shot limit-from-card
+tap "حفظ" && shot limit-from-card-saved && tap "تم"
+sleep 1
+shot launcher-after-limit
+adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep "حد سرعة" | tail -8
 
 step "Speed sign only: the countdown inside the sign"
 adb shell am start -n $PKG/.SettingsActivity > /dev/null 2>&1

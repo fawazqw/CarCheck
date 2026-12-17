@@ -77,6 +77,16 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true" />
 
+        <!-- A speed limit point from here: from the drive screen, or a long press on our launcher's card. -->
+        <activity
+            android:name=".LimitActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="com.carunit.permission.SHARED"
+            android:taskAffinity="com.carunit.cams.limit"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Opened by our launcher only, when the unit has closed this app: starts it and closes. -->
         <activity
             android:name=".WakeActivity"
