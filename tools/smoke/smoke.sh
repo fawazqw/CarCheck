@@ -252,13 +252,19 @@ sleep 3
 adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1
 sleep 3
 shot drive-buttons
-if tap "حد سرعة"; then
-    sleep 1
-    shot limit-sheet
-    tap "90" && tap "اتجاهي" && shot limit-chosen
-    tap "حفظ" && shot limit-saved
-    tap "تراجع" && shot limit-undone
-fi
+# The drive screen's map keeps moving, so it may give no dump: then press where things show.
+tap "حد سرعة" || { echo "pressing the button where it shows"; adb shell input tap 456 643; }
+sleep 2
+shot limit-sheet
+tap "90" || adb shell input tap 829 269
+sleep 1
+shot limit-chosen
+tap "حفظ" || adb shell input tap 696 595
+sleep 1
+shot limit-saved
+tap "تراجع" || adb shell input tap 688 424
+sleep 1
+shot limit-undone
 sleep 2
 back
 adb shell input keyevent KEYCODE_HOME

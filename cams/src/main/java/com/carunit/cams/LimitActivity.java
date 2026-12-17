@@ -83,7 +83,7 @@ public class LimitActivity extends Activity {
             lng = l.lng;
             heading = l.moving ? Math.round(l.heading) : -1;
             road = l.road;
-            from = "الواجهة";
+            if (from == null) from = "الواجهة";
         }
         both = heading < 0;
         Events.add(this, "حد سرعة: فتحت النافذة من " + from + " · الطريق " + (road == null || road.isEmpty() ? "—" : road)
