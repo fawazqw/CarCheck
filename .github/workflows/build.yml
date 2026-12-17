@@ -33,18 +33,37 @@ jobs:
           done
           ls -la home/src/main/assets/fonts cams/src/main/assets/fonts
       - name: Build the Hail region roads (OpenStreetMap, ODbL)
-        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq osmium-tool
-          curl -fsSL --retry 3 -o /tmp/gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf
-          ls -la /tmp/gcc.osm.pbf
-          osmium extract -b 39.3,25.3,44.6,29.3 /tmp/gcc.osm.pbf -o /tmp/hail.osm.pbf --overwrite
-          osmium tags-filter /tmp/hail.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,road,residential,living_street -o /tmp/roads.osm.pbf --overwrite
-          osmium export /tmp/roads.osm.pbf -f geojsonseq --geometry-types=linestring -u type_id -o /tmp/roads.geojsonseq --overwrite
+          set +e
           mkdir -p cams/src/main/assets/roads
-          python3 tools/roads/build_roads.py /tmp/roads.geojsonseq cams/src/main/assets/roads/hail.bin 39.3,25.3,44.6,29.3
+          ok=0
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          if curl -fsSL --retry 5 --retry-delay 15 --retry-all-errors -o /tmp/gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf; then
+            ls -la /tmp/gcc.osm.pbf
+            osmium extract -b 39.3,25.3,44.6,29.3 /tmp/gcc.osm.pbf -o /tmp/hail.osm.pbf --overwrite \
+              && osmium tags-filter /tmp/hail.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,road,residential,living_street -o /tmp/roads.osm.pbf --overwrite \
+              && osmium export /tmp/roads.osm.pbf -f geojsonseq --geometry-types=linestring -u type_id -o /tmp/roads.geojsonseq --overwrite \
+              && python3 tools/roads/build_roads.py /tmp/roads.geojsonseq cams/src/main/assets/roads/hail.bin 39.3,25.3,44.6,29.3 \
+              && ok=1
+          fi
+          # OpenStreetMap unreachable: the roads of the last release that has them (an app
+          # without its roads map must never be released: it would lose the road under the car).
+          if [ "$ok" != 1 ]; then
+            echo "OpenStreetMap download failed: taking the roads from an earlier release"
+            for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=20" -q '.[].tag_name'); do
+              curl -fsSL -o /tmp/prev.apk "https://github.com/${{ github.repository }}/releases/download/$tag/CarCams.apk" || continue
+              unzip -p /tmp/prev.apk assets/roads/hail.bin > cams/src/main/assets/roads/hail.bin 2> /dev/null
+              if [ -s cams/src/main/assets/roads/hail.bin ]; then
+                echo "roads map from $tag"
+                ok=1
+                break
+              fi
+            done
+          fi
           ls -la cams/src/main/assets/roads
+          if [ "$ok" != 1 ]; then echo "no roads map"; exit 1; fi
       - name: Build the apps
         run: gradle --no-daemon assembleRelease
       - name: Rename
