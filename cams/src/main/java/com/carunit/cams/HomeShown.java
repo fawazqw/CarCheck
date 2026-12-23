@@ -8,9 +8,15 @@ import android.content.Intent;
 /** The launcher says when its home screen comes to the front or leaves it. */
 public class HomeShown extends BroadcastReceiver {
     static volatile int heard;
+    /** The launcher's "something happened now" button. */
+    static final String MARK = "com.carunit.home.MARK";
 
     @Override
     public void onReceive(Context c, Intent i) {
+        if (MARK.equals(i.getAction())) {
+            Core.get(c).mark();
+            return;
+        }
         heard++;
         boolean shown = i.getBooleanExtra("shown", false);
         boolean was = Prefs.homeShown(c);

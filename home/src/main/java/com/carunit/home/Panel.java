@@ -20,6 +20,12 @@ final class Panel {
 
         void onAuto(boolean on);
 
+        /** The rear camera, without reverse. */
+        void onRear();
+
+        /** "Something happened now": a mark in the diary. */
+        void onMark();
+
         void onClose();
     }
 
@@ -126,6 +132,21 @@ final class Panel {
         autoRow.addView(auto, U.wrap());
         card.addView(autoRow, U.m(U.matchWrap(), 0, 14, 0, 0));
 
+        LinearLayout more = U.row(c);
+        more.addView(action(c, IconView.REAR, "الكاميرا الخلفية", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.onRear();
+            }
+        }), U.m(new LinearLayout.LayoutParams(0, U.u(52), 1f), 0, 0, 5, 0));
+        more.addView(action(c, IconView.FLAG, "صار شي الحين", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.onMark();
+            }
+        }), U.m(new LinearLayout.LayoutParams(0, U.u(52), 1f), 5, 0, 0, 0));
+        card.addView(more, U.m(U.matchWrap(), 0, 14, 0, 0));
+
         TextView note = U.text(c, "اسحب لليمين للتعتيم. الزر وهذي اللوحة يظلون واضحين حتى على أقصى تعتيم.", 13, U.TEXT3, U.W_REGULAR);
         card.addView(note, U.m(U.matchWrap(), 0, 10, 0, 0));
 
@@ -141,6 +162,20 @@ final class Panel {
         });
         root = card;
         set(level, autoOn);
+    }
+
+    private static View action(Context c, int icon, String label, View.OnClickListener l) {
+        LinearLayout b = U.row(c);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(U.press(0xFF161616, 0xFF262626, 22));
+        b.setClickable(true);
+        b.setContentDescription(label);
+        b.setOnClickListener(l);
+        b.addView(new IconView(c, icon, U.ACCENT), U.lp(U.u(26), U.u(26)));
+        TextView t = U.text(c, label, 16, U.TEXT, U.W_MEDIUM);
+        t.setSingleLine(true);
+        b.addView(t, U.m(U.wrap(), 10, 0, 0, 0));
+        return b;
     }
 
     void set(int level, boolean autoOn) {

@@ -111,7 +111,8 @@ public final class Report {
         String diary = Events.all(c);
         b.append(diary.isEmpty() ? "(empty)\n" : diary);
         head(b, "system log of this app (logcat, last 800 lines)");
-        b.append(run(5000, "logcat", "-d", "-v", "threadtime", "-t", "800"));
+        // Only this app's own lines, also when it may read the whole log.
+        b.append(run(5000, "logcat", "-d", "-v", "threadtime", "-t", "800", "--pid=" + android.os.Process.myPid()));
         head(b, "crash log of this app (logcat -b crash)");
         b.append(run(4000, "logcat", "-d", "-b", "crash", "-v", "threadtime", "-t", "200"));
         return b.toString();

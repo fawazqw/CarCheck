@@ -204,7 +204,7 @@ final class OverlayHost implements Core.Watcher {
                 + " · prompt " + (prompt != null ? "up " + (now - promptStart) / 1000 + "s" : "none")
                 + " · front app " + (knowFg ? fgPkg : "unknown") + " · in our app " + inApp
                 + " · launcher home shown " + homeShown + " (" + homePkg + ") · launcher card " + carHomeCard
-                + " · dim " + dim + (previewUntil > now ? " · previewing" : "");
+                + " · dim " + dim + " · no-position note " + (noticeShown ? "shown" : silence == QUIET ? "off" : "hidden") + (previewUntil > now ? " · previewing" : "");
     }
 
     /** The launcher says its home screen came to the front (or left). */
@@ -240,6 +240,8 @@ final class OverlayHost implements Core.Watcher {
         remove(bubble == null ? null : bubble.root);
         remove(sign == null ? null : sign.root);
         remove(prompt == null ? null : prompt.root);
+        showNotice(false);
+        notice = null;
         bubble = null;
         sign = null;
         prompt = null;
@@ -293,6 +295,73 @@ final class OverlayHost implements Core.Watcher {
             handler.post(promptTick);
         } else {
             prompt = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- no position, no alerts
+
+    private static final int QUIET = 0;
+    private static final int LOST = 1;
+    private static final int BACK = 2;
+    /** Kept here, not in a host: the windows may start after it was decided. */
+    private static int silence = QUIET;
+    private Overlays.Notice notice;
+    private WindowManager.LayoutParams noticeLp;
+    private boolean noticeShown;
+
+    private final Runnable endNotice = new Runnable() {
+        @Override
+        public void run() {
+            if (silence == BACK) silence = QUIET;
+            refresh();
+        }
+    };
+
+    /** The alerts stopped (no position), or are back. */
+    static void silence(boolean lost) {
+        silence = lost ? LOST : BACK;
+        OverlayHost h = instance;
+        if (h == null) return;
+        h.handler.removeCallbacks(h.endNotice);
+        if (!lost) h.handler.postDelayed(h.endNotice, 5000L);
+        h.refresh();
+    }
+
+    /** Switched off in the settings. */
+    static void quiet() {
+        silence = QUIET;
+        if (instance != null) instance.refresh();
+    }
+
+    /** Our own screens and the launcher's card say it themselves; over every other app this window does. */
+    private void showNotice(boolean show) {
+        if (!show) {
+            if (noticeShown) remove(notice.root);
+            noticeShown = false;
+            return;
+        }
+        if (notice == null) {
+            notice = new Overlays.Notice(ctx);
+            notice.root.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    silence = QUIET;
+                    refresh();
+                }
+            });
+            noticeLp = params();
+            noticeLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            applyDim(notice.root);
+        }
+        notice.set(silence == LOST);
+        if (noticeShown) return;
+        noticeLp.x = 0;
+        noticeLp.y = U.u(16);
+        try {
+            wm.addView(notice.root, noticeLp);
+            noticeShown = true;
+        } catch (Throwable t) {
+            Prefs.setOverlayError(ctx, t.getClass().getSimpleName() + ": " + t.getMessage());
         }
     }
 
@@ -376,6 +445,8 @@ final class OverlayHost implements Core.Watcher {
         boolean onHome = onCarHome() || (knowFg && fgPkg.equals(homePkg));
         boolean showSign = !hidden && !showBubble && fresh
                 && ((inSign && alert) || (Prefs.signOn(ctx) && (Prefs.signScope(ctx) == Prefs.SCOPE_ALL || onHome)));
+
+        showNotice(silence != QUIET && !hidden);
 
         if (showBubble) {
             ensureBubble();
@@ -645,6 +716,7 @@ final class OverlayHost implements Core.Watcher {
         if (bubble != null) applyDim(bubble.root);
         if (sign != null) applyDim(sign.root);
         if (prompt != null) applyDim(prompt.root);
+        if (notice != null) applyDim(notice.root);
     }
 
     /** Darkens our windows as much as the launcher dims the rest of the screen. */

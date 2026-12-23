@@ -255,6 +255,15 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
                     }
                 }));
 
+        section(c, "إذا راح GPS");
+        addRow(c, "نبهني إن التنبيهات واقفة", toggle("نبهني إن التنبيهات واقفة", Prefs.silenceNote(this), new Widgets.IntChange() {
+            @Override
+            public void on(int v) {
+                Prefs.setSilenceNote(SettingsActivity.this, v == 1);
+                if (v == 0) OverlayHost.quiet();
+            }
+        }));
+
         section(c, "حد السرعة في لوحة السرعة");
         addRow(c, "يبقى حد النقطة بعدها", Widgets.stepper(this, 500, 5000, 500, Prefs.limitHold(this), "م", new Widgets.IntChange() {
             @Override
@@ -463,6 +472,18 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
             }
         }), U.lp(WRAP, U.u(32)));
         c.addView(r6, rowLp());
+
+        addRow(c, "حفظ مسار دقيقة وقت التنبيه الغلط", toggle("حفظ مسار دقيقة وقت التنبيه الغلط", Prefs.saveTracks(this), new Widgets.IntChange() {
+            @Override
+            public void on(int v) {
+                Prefs.setSaveTracks(SettingsActivity.this, v == 1);
+                if (v == 0) Core.get(SettingsActivity.this).forgetTracks();
+            }
+        }));
+        TextView trackNote = U.text(this, "إذا غلط تنبيه أو ضغطت «صار شي الحين»، يحفظ وين كنت بالضبط قبلها وبعدها. يبقى في المسجل، وما يطلع إلا في التقرير اللي تصدّره أنت. "
+                + "إذا طفّيته ينحذف المحفوظ.", 13, U.TEXT3, U.W_REGULAR);
+        trackNote.setSingleLine(false);
+        c.addView(trackNote, U.m(U.matchWrap(), 2, 0, 2, 6));
 
         TextView note = U.text(this, "شيت «المؤكدة» يتقرأ من نفس الملف أو من ملف لحاله: أرقام المواقع بس، ومعها التاريخ إذا تبي.", 13, U.TEXT3, U.W_REGULAR);
         note.setSingleLine(false);

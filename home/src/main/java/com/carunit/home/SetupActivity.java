@@ -75,6 +75,9 @@ public class SetupActivity extends Activity {
         col.addView(section("الطقس"), U.matchWrap());
         col.addView(weatherCard(), U.matchWrap());
 
+        col.addView(section("الكاميرا الخلفية"), U.matchWrap());
+        col.addView(rearCard(), U.matchWrap());
+
         if (CamCard.installed(this)) {
             col.addView(section("الكاميرات"), U.matchWrap());
             col.addView(camsCard(), U.matchWrap());
@@ -327,6 +330,29 @@ public class SetupActivity extends Activity {
                         Store.setWeatherOn(SetupActivity.this, on);
                     }
                 }), U.matchWrap());
+        return card;
+    }
+
+    private View rearCard() {
+        LinearLayout card = U.col(this);
+        card.setBackground(U.box(0xFF0D0D0D, 0xFF1F1F1F, 18));
+        card.setPadding(U.u(20), U.u(10), U.u(20), U.u(16));
+        card.addView(toggle("زرها في الشاشة الرئيسية",
+                "تفتح كاميرا الرجوع بدون ريوس. وفوق أي تطبيق: اضغط مطول على زر السطوع العائم. "
+                        + "تقفل لحالها إذا رجّعت ريوس أو بعد دقيقتين.",
+                Store.rearButton(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean on) {
+                        Store.setRearButton(SetupActivity.this, on);
+                    }
+                }), U.matchWrap());
+        card.addView(U.button(this, "جرّبها الحين", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                DimHost.openRear(SetupActivity.this);
+            }
+        }), U.m(U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(46)), 0, 10, 0, 0));
         return card;
     }
 

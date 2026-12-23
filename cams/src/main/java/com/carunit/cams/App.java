@@ -26,6 +26,10 @@ public class App extends Application {
             @Override
             public void state(Context c, StringBuilder b) {
                 Diag.state(c, b);
+                SysLog.report(c, b);
+                Report.head(b, "drives around a mistake (seconds, position, km/h, direction, accuracy, road, sure %, camera)");
+                String tracks = Core.tracks(c);
+                b.append(!Prefs.saveTracks(c) ? "(off in the settings)\n" : tracks.isEmpty() ? "(none)\n" : tracks);
             }
         };
         String ver = Crash.version(this);

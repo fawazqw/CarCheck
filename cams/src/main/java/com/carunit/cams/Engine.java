@@ -12,6 +12,9 @@ final class Engine {
     static final int SOUND_NEAR = 2;
     static final int SOUND_URGENT = 3;
     static final int SOUND_OVER = 4;
+    /** No position any more, so no alerts; and they are back (Silence decides, not the engine). */
+    static final int SOUND_LOST = 5;
+    static final int SOUND_BACK = 6;
 
     static final int OK = 0;
     static final int WARN = 1;

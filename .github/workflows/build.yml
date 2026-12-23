@@ -93,7 +93,7 @@ jobs:
           api-level: 29
           arch: x86_64
           target: default
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1920x720
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -skin 1920x720
           disable-animations: true
           script: bash tools/smoke/smoke.sh
       - name: Results in the log

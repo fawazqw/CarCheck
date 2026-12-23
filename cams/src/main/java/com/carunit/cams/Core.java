@@ -128,6 +128,97 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         else dropped++;
     }
 
+    // ---------------------------------------------------------------- the drive around a mistake
+
+    private static final String TRACKS = "tracks.txt";
+    private final Track track = new Track();
+    private String oddWhy;
+    private String oddWhen;
+    private long oddAt;
+    private long oddLast = -1_000_000L;
+    private String seenAlert = "";
+
+    private final Runnable writeTrack = new Runnable() {
+        @Override
+        public void run() {
+            if (oddWhy == null) return;
+            String text = track.text(oddWhy, oddWhen, oddAt);
+            oddWhy = null;
+            if (track.isEmpty()) return;
+            try {
+                File f = new File(app.getFilesDir(), TRACKS);
+                if (f.length() > 300_000L) {
+                    String half = com.carunit.shared.Report.readFile(f, 150_000);
+                    int cut = half.indexOf("\n" + Track.HEAD);
+                    text = (cut >= 0 ? half.substring(cut + 1) : "") + text;
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+                OutputStream o = new FileOutputStream(f, true);
+                try {
+                    o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } finally {
+                    o.close();
+                }
+            } catch (Throwable t) {
+                Events.add(app, "ما قدرت أحفظ المسار: " + t);
+            }
+        }
+    };
+
+    /** On the worker: something looked wrong. The drive up to now and the next 20 seconds are kept. */
+    private void odd(String why, boolean asked) {
+        if (!Prefs.saveTracks(app)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (oddWhy != null) {
+            oddWhy += " + " + why;
+            return;
+        }
+        if (!asked && now - oddLast < 120_000L) return;
+        oddLast = now;
+        oddAt = now;
+        oddWhy = why;
+        oddWhen = com.carunit.shared.Report.stamp(System.currentTimeMillis());
+        worker.postDelayed(writeTrack, 20_000L);
+    }
+
+    /** Switched off in the settings: what was kept goes too. */
+    void forgetTracks() {
+        worker.post(new Runnable() {
+            @Override
+            public void run() {
+                oddWhy = null;
+                //noinspection ResultOfMethodCallIgnored
+                new File(app.getFilesDir(), TRACKS).delete();
+            }
+        });
+    }
+
+    /** The kept drives, for the report. */
+    static String tracks(Context c) {
+        return com.carunit.shared.Report.readFile(new File(c.getFilesDir(), TRACKS), 400_000);
+    }
+
+    /** "Something happened now", from the launcher's button. */
+    void mark() {
+        worker.post(new Runnable() {
+            @Override
+            public void run() {
+                Engine.Live l = live;
+                boolean fix = fresh(l, 10_000L);
+                OverlayHost h = OverlayHost.instance;
+                Events.add(app, "★★ ضغطت «صار شي الحين» · " + (fix ? "السرعة " + Math.round(l.kmh) + " · الطريق "
+                        + (l.road == null || l.road.isEmpty() ? "—" : l.road) + " " + Math.round(l.sure * 100) + "% · الحد " + (l.limit > 0 ? l.limit : "—")
+                        : "ما فيه موقع") + (fix && l.alert != null ? " · ينبه عن " + l.alert.site.id + " على بعد " + l.alert.dist : "")
+                        + (l.next != null ? " · الجاية " + l.next.id + " بعد " + l.nextDist : "")
+                        + " · أقمار " + Gps.sky() + " · " + Gps.nmeaState + " · حرارة " + com.carunit.shared.Health.temperature(app) + "°"
+                        + " · النوافذ: " + (h == null ? "ما فيه" : h.state()));
+                odd("ضغطت «صار شي الحين»", true);
+                SysLog.snap(app, "the button was pressed");
+            }
+        });
+    }
+
     /** "Not on my road", from the bubble: this camera no longer alerts from the road the car is on. */
     void notMine() {
         worker.post(new Runnable() {
@@ -135,6 +226,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
             public void run() {
                 String[] r = engine.notMine(SystemClock.elapsedRealtime());
                 if (r == null) return;
+                odd("«مو على طريقي» عن " + r[0], true);
                 if (!r[1].isEmpty()) store.setAway(r[0], r[1]);
                 Events.add(app, "قلت إن " + r[0] + " مو على طريقك: " + (r[1].isEmpty() ? "ما عرفت الطريق، سكّتها هالمرة بس" : "ما بينبهك منها على هالطريق (" + r[1] + ")"));
             }
@@ -222,6 +314,13 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
             lastStepMs = SystemClock.elapsedRealtime() - up;
         }
         live = l;
+        Engine.Alert a = l.alert;
+        track.add(up, loc.getLatitude(), loc.getLongitude(), l.kmh, loc.hasBearing() ? loc.getBearing() : -1,
+                loc.hasAccuracy() ? loc.getAccuracy() : -1, l.roadKey == null ? null : l.roadKey + " " + l.road, l.sure,
+                a == null ? null : a.site.id + "@" + a.dist);
+        String now = a == null ? "" : a.site.id;
+        if (!now.isEmpty() && !now.equals(seenAlert) && l.kmh >= 50 && a.dist < a.total * 0.4) odd("بدأ متأخر: " + now + " على بعد " + a.dist, false);
+        seenAlert = now;
         if (up - lastSave > 60_000L || lastSave == 0) {
             lastSave = up;
             Prefs.setLast(app, l.lat, l.lng);
@@ -337,6 +436,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
     @Override
     public void info(String what) {
         Events.add(app, what);
+        if (what.startsWith("انتهى تنبيه") || what.startsWith("مريت جنب")) odd(what, false);
     }
 
     @Override

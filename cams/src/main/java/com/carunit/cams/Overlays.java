@@ -559,6 +559,43 @@ final class Overlays {
         }
     }
 
+    // ---------------------------------------------------------------- no position, no alerts
+
+    /** Over any app: the alerts are off because there is no position; then, for a moment, that they are back. */
+    static final class Notice {
+        final LinearLayout root;
+        private final Ico icon;
+        private final TextView title;
+        private final TextView about;
+
+        Notice(Context c) {
+            Sz z = new Sz(1f);
+            root = U.row(c);
+            root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            root.setGravity(Gravity.CENTER_VERTICAL);
+            root.setPadding(z.u(20), z.u(11), z.u(24), z.u(11));
+            icon = new Ico(c, Ico.CROSSHAIR, U.WARN);
+            root.addView(icon, U.lp(z.u(26), z.u(26)));
+            LinearLayout col = U.col(c);
+            title = z.text(c, "", 19, U.TEXT, U.W_MEDIUM);
+            col.addView(title, U.wrap());
+            about = z.text(c, "", 13, U.TEXT2, U.W_REGULAR);
+            col.addView(about, U.wrap());
+            LinearLayout.LayoutParams p = U.wrap();
+            p.setMarginStart(z.u(13));
+            root.addView(col, p);
+        }
+
+        void set(boolean lost) {
+            int color = lost ? U.WARN : U.GOOD;
+            icon.set(lost ? Ico.CROSSHAIR : Ico.CHECK, color);
+            setText(title, lost ? "التنبيهات واقفة" : "رجعت التنبيهات");
+            setText(about, !lost ? "رجع موقع GPS" : "ما فيه موقع من GPS" + (Gps.satSeen >= 0 ? " · الأقمار " + Gps.satUsed + " من " + Gps.satSeen : ""));
+            root.setBackground(U.box(0xF20A0A0A, color, 40));
+            root.setContentDescription(title.getText());
+        }
+    }
+
     // ---------------------------------------------------------------- question after passing
 
     interface Answer {

@@ -54,6 +54,22 @@ final class Store {
     static boolean cameraPause(Context c) { return sp(c).getBoolean("camera", true); }
     static void setCameraPause(Context c, boolean v) { sp(c).edit().putBoolean("camera", v).apply(); }
 
+    /** The rear camera's button on the home screen. */
+    static boolean rearButton(Context c) { return sp(c).getBoolean("rearButton", true); }
+    static void setRearButton(Context c, boolean v) { sp(c).edit().putBoolean("rearButton", v).apply(); }
+
+    /** The rear camera's screen runs in its own process, so its settings have their own file. */
+    private static SharedPreferences rear(Context c) { return c.getSharedPreferences("rear", Context.MODE_PRIVATE); }
+    static String rearId(Context c) { return rear(c).getString("id", ""); }
+    static void setRearId(Context c, String v) { rear(c).edit().putString("id", v).apply(); }
+    static boolean rearMirror(Context c) { return rear(c).getBoolean("mirror", false); }
+    static void setRearMirror(Context c, boolean v) { rear(c).edit().putBoolean("mirror", v).apply(); }
+    static boolean rearFill(Context c) { return rear(c).getBoolean("fill", false); }
+    static void setRearFill(Context c, boolean v) { rear(c).edit().putBoolean("fill", v).apply(); }
+    /** Quarter turns, 0 to 3. */
+    static int rearTurn(Context c) { return rear(c).getInt("turn", 0); }
+    static void setRearTurn(Context c, int v) { rear(c).edit().putInt("turn", v).apply(); }
+
     static String period(Context c) { return sp(c).getString("period", ""); }
     static void setPeriod(Context c, String v) { sp(c).edit().putString("period", v).apply(); }
 

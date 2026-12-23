@@ -30,6 +30,8 @@ final class Gps implements LocationListener {
     /** Satellites used and seen; -1 before the first word about them. */
     static volatile int satUsed = -1;
     static volatile int satSeen = -1;
+    /** The mean strength of the four strongest satellites in dB-Hz (over 35 good, under 25 weak), -1 unknown. */
+    static volatile int signal = -1;
     static volatile int restarts;
     static volatile long lastRestart;
     static volatile String lastWhy = "";
@@ -84,7 +86,18 @@ final class Gps implements LocationListener {
                 public void onSatelliteStatusChanged(GnssStatus st) {
                     int used = 0;
                     int n = st.getSatelliteCount();
-                    for (int i = 0; i < n; i++) if (st.usedInFix(i)) used++;
+                    float[] top = new float[4];
+                    for (int i = 0; i < n; i++) {
+                        if (st.usedInFix(i)) used++;
+                        float v = st.getCn0DbHz(i);
+                        for (int k = 0; k < 4; k++) {
+                            if (v <= top[k]) continue;
+                            float out = top[k];
+                            top[k] = v;
+                            v = out;
+                        }
+                    }
+                    signal = Math.round((top[0] + top[1] + top[2] + top[3]) / 4f);
                     satUsed = used;
                     satSeen = n;
                 }
@@ -144,6 +157,11 @@ final class Gps implements LocationListener {
         return satSeen < 0 ? "؟" : satUsed + "/" + satSeen;
     }
 
+    /** The satellites with how strong they come in: a weak aerial and a stuck system look alike otherwise. */
+    static String sky() {
+        return sats() + (signal > 0 ? " إشارتها " + signal : "");
+    }
+
     private final Runnable watchdog = new Runnable() {
         @Override
         public void run() {
@@ -181,11 +199,11 @@ final class Gps implements LocationListener {
                     }
                 }
                 help();
-                restart("يستخدم " + sats() + " أقمار وما يعطي موقع (المحاولة " + stuckTries + " · " + nmea.state() + ")");
+                restart("يستخدم " + sky() + " أقمار وما يعطي موقع (المحاولة " + stuckTries + " · " + nmea.state() + ")");
             }
         } else {
             stuckSince = 0;
-            if (!firstFix && quiet > COLD_WAIT) restart("ما فيه قراءة GPS من 4 دقايق (أقمار " + sats() + " · " + nmea.state() + ")");
+            if (!firstFix && quiet > COLD_WAIT) restart("ما فيه قراءة GPS من 4 دقايق (أقمار " + sky() + " · " + nmea.state() + ")");
         }
     }
 
@@ -247,7 +265,7 @@ final class Gps implements LocationListener {
         l.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
         if (!fromNmea) {
             fromNmea = true;
-            Events.add(app, "الموقع من أسطر المستقبل مباشرة، لأن النظام ما يعطيه (أقمار " + sats() + " · " + nmea.state() + ")");
+            Events.add(app, "الموقع من أسطر المستقبل مباشرة، لأن النظام ما يعطيه (أقمار " + sky() + " · " + nmea.state() + ")");
         }
         take(l, now);
     }
@@ -276,10 +294,12 @@ final class Gps implements LocationListener {
     private void take(Location l, long now) {
         if (!firstFix) {
             firstFix = true;
-            Events.add(app, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث · أقمار " + sats()
+            Events.add(app, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث · أقمار " + sky()
                     + " · دقة " + Math.round(l.getAccuracy()) + " م · " + nmea.state());
+            if (now - startedAt > 100_000L) SysLog.snap(app, "position after " + (now - startedAt) / 1000 + " s");
         } else if (searchingSince != 0 && now - searchingSince > 15_000L) {
-            Events.add(app, "رجع الموقع بعد انقطاع " + (now - searchingSince) / 1000 + " ث · أقمار " + sats() + " · دقة " + Math.round(l.getAccuracy()) + " م");
+            Events.add(app, "رجع الموقع بعد انقطاع " + (now - searchingSince) / 1000 + " ث · أقمار " + sky() + " · دقة " + Math.round(l.getAccuracy()) + " م");
+            if (now - searchingSince > 100_000L) SysLog.snap(app, "position back after " + (now - searchingSince) / 1000 + " s");
         }
         searchingSince = 0;
         stuckSince = 0;

@@ -204,7 +204,33 @@ public class SetupActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, Import.REQ_FILES + 1);
                     }
                 }, true), lp());
+        logSteps();
         diary(steps);
+    }
+
+    static final String GRANT = "pm grant com.carunit.cams android.permission.READ_LOGS";
+
+    /** The unit's own log: why it went off, why the receiver gives nothing. Given by a command, once. */
+    private void logSteps() {
+        boolean ok = SysLog.allowed(this);
+        steps.addView(step("سجل النظام (للتشخيص)", ok ? "شغال. يحفظ أسطر الطاقة وGPS والتوقفات بس، وتطلع في التقرير لما تصدّره."
+                        : "عشان نعرف ليش المسجل يطفى أو GPS يعلّق. ما ينعطى بزر: ينكتب له أمر مرة وحدة (ADB)، ويبقى بعد التحديثات. الأمر:\n" + GRANT,
+                ok, "انسخ الأمر", new Runnable() {
+                    @Override
+                    public void run() {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", GRANT));
+                        Screen.toast(SetupActivity.this, "انسخت الأمر");
+                    }
+                }, true), lp());
+        if (!ok) return;
+        steps.addView(step("سجل أعطال النظام (للتشخيص)", "فعّل «الوصول لبيانات الاستخدام» لـ«الكاميرات»، عشان يقرا سبب آخر تعطل مسجّله النظام نفسه.",
+                SysLog.usage(this), "تفعيل", new Runnable() {
+                    @Override
+                    public void run() {
+                        open(Settings.ACTION_USAGE_ACCESS_SETTINGS, null);
+                    }
+                }, true), lp());
     }
 
     /** The app's diary, newest first: what happened before this screen was opened. */

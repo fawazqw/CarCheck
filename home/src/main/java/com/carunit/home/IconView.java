@@ -23,8 +23,10 @@ final class IconView extends View {
     static final int BACK = 11;
     static final int CLOSE = 12;
     static final int CAM = 13;
+    static final int REAR = 14;
+    static final int FLAG = 15;
 
-    private static final Path[] CACHE = new Path[14];
+    private static final Path[] CACHE = new Path[16];
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int kind;
@@ -166,6 +168,27 @@ final class IconView extends View {
                 p.lineTo(20.5f, 16);
                 p.lineTo(15.5f, 13.5f);
                 p.close();
+                break;
+            case REAR:
+                // The back of a car.
+                p.moveTo(5.6f, 10.2f);
+                p.lineTo(7.4f, 5.4f);
+                p.lineTo(16.6f, 5.4f);
+                p.lineTo(18.4f, 10.2f);
+                p.addRoundRect(new RectF(3.5f, 10.2f, 20.5f, 17), 2, 2, Path.Direction.CW);
+                line(p, 6.2f, 17, 6.2f, 19.4f);
+                line(p, 17.8f, 17, 17.8f, 19.4f);
+                p.addCircle(7, 13.6f, 1.1f, Path.Direction.CW);
+                p.addCircle(17, 13.6f, 1.1f, Path.Direction.CW);
+                line(p, 10.4f, 13.6f, 13.6f, 13.6f);
+                break;
+            case FLAG:
+                line(p, 6, 21, 6, 3.5f);
+                p.moveTo(6, 4);
+                p.lineTo(18.5f, 4);
+                p.lineTo(15.5f, 8.5f);
+                p.lineTo(18.5f, 13);
+                p.lineTo(6, 13);
                 break;
             case CLOSE:
             default:

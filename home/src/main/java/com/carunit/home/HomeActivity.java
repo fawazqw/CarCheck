@@ -72,6 +72,7 @@ public class HomeActivity extends Activity {
 
     private CamCard camCard;
     private View camDock;
+    private View rearDock;
     private boolean camReceiverOn;
     private final Runnable camStale = new Runnable() {
         @Override
@@ -284,6 +285,7 @@ public class HomeActivity extends Activity {
             main.postDelayed(homePing, camsBound ? 5000 : 1200);
         }
         if (camDock != null) camDock.setVisibility(cams ? View.VISIBLE : View.GONE);
+        if (rearDock != null) rearDock.setVisibility(Store.rearButton(this) ? View.VISIBLE : View.GONE);
         if (!cams && camCard != null) camCard.hide();
         applyClockStyle();
         updateClock();
@@ -614,6 +616,13 @@ public class HomeActivity extends Activity {
         camDock = dockItem(IconView.CAM, "الكاميرات", false, launcher(CamCard.CAMS));
         camDock.setVisibility(installed(CamCard.CAMS) ? View.VISIBLE : View.GONE);
         dock.addView(camDock, dockLp());
+        rearDock = dockItem(IconView.REAR, "الكاميرا الخلفية", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                DimHost.openRear(HomeActivity.this);
+            }
+        });
+        dock.addView(rearDock, dockLp());
         dock.addView(dockItem(IconView.GRID, "التطبيقات", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {

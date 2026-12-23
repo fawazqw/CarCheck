@@ -187,6 +187,14 @@ final class Prefs {
         sp(c).edit().putInt("homeMode", v).apply();
     }
 
+    /** Say it (a sound and a small window) when there is no position, so no alerts. */
+    static boolean silenceNote(Context c) { return sp(c).getBoolean("silenceNote", true); }
+    static void setSilenceNote(Context c, boolean v) { put(c, "silenceNote", v); }
+
+    /** Keep the car's last minute and a half when an alert looked wrong (it goes in the report). */
+    static boolean saveTracks(Context c) { return sp(c).getBoolean("saveTracks", true); }
+    static void setSaveTracks(Context c, boolean v) { put(c, "saveTracks", v); }
+
     /** The last time the launcher said its home screen came to the front or left it. */
     static boolean homeShown(Context c) {
         return sp(c).getBoolean("homeShown", false);

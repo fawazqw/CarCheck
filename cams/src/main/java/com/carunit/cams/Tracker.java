@@ -64,6 +64,10 @@ public class Tracker extends Service implements Gps.Out {
         self = this;
         gps = new Gps(this, this);
         startGps();
+        OverlayHost.quiet();
+        shake = new Shake(this);
+        if (shake.start(watch)) Events.add(this, "المسجل فيه حساس حركة");
+        SysLog.start(this);
         watch.post(beat);
     }
 
@@ -100,28 +104,56 @@ public class Tracker extends Service implements Gps.Out {
             // No reading for a while: the launcher still hears from us, with what the receiver is doing.
             if (!Core.fresh(core.live(), 4000L)) Shared.toHome(Tracker.this, core.live());
             if (beats++ % 3 == 0) alive(core);
+            listen(core, now);
             if (now - lastMinute >= 60_000L) {
                 lastMinute = now;
                 minute(core, now);
+                // Starts by itself after the permission was given, or when the log's reader ended.
+                SysLog.start(Tracker.this);
             }
         }
     };
 
     private int beats;
+    private Shake shake;
+    private final Silence silence = new Silence();
+
+    /** Says it when there is no position, so no alerts, and when they are back. */
+    private void listen(Core core, long now) {
+        Engine.Live l = core.live();
+        boolean fix = Core.fresh(l, 5000L);
+        SysLog.searching(!fix);
+        int what = silence.look(now, SystemClock.uptimeMillis(), fix, l.kmh);
+        if (what == Silence.NOTHING) return;
+        if (what == Silence.FORGET) {
+            OverlayHost.quiet();
+            return;
+        }
+        boolean lost = what == Silence.LOST;
+        boolean say = Prefs.silenceNote(this);
+        Events.add(this, lost ? "التنبيهات واقفة: ما فيه موقع · أقمار " + Gps.sky() + " · " + Gps.nmeaState + (say ? "" : " (الإشعار مطفي)")
+                : "رجعت التنبيهات");
+        if (!say) return;
+        if (Prefs.sounds(this)) core.sound(lost ? Engine.SOUND_LOST : Engine.SOUND_BACK, -1);
+        OverlayHost.silence(lost);
+    }
 
     /** Off the main thread: it writes to the disk. */
     private void alive(final Core core) {
         final Engine.Live l = core.live();
         final int kmh = Core.fresh(l, 20_000L) ? Math.round(l.kmh) : -1;
+        final int jolt = shake.take();
         core.onWorker(new Runnable() {
             @Override
             public void run() {
-                String line = Health.alive(core.app, kmh);
+                String line = Health.alive(core.app, kmh, jolt);
                 if (line == null) return;
                 java.util.List<Health.Reboot> r = Health.parse(line);
                 if (r.isEmpty()) return;
                 Events.add(core.app, (r.get(0).driving() ? "!! المسجل كله طفى وأنت تسوق واشتغل من جديد: آخر لحظة "
                         : "المسجل اشتغل من جديد (كان طافي بالكامل، مو سكون): آخر لحظة ") + r.get(0).text());
+                String was = Health.lastMinutes(core.app);
+                if (!was.isEmpty()) Events.add(core.app, "آخر دقايقه (حرارة/ذاكرة/هزة/سرعة كل 15 ث): " + was);
             }
         });
     }
@@ -146,7 +178,7 @@ public class Tracker extends Service implements Gps.Out {
                     + (fix ? " · السرعة " + Math.round(l.kmh) + " · الحد " + (l.limit > 0 ? l.limit : "—")
                     + " · الطريق " + (l.road == null || l.road.isEmpty() ? "—" : l.road) + " " + Math.round(l.sure * 100) + "%" : "")
                     + " · معالجة " + Core.lastStepMs + " مث"
-                    + " · أقمار " + Gps.sats() + (Gps.lastAccuracy >= 0 && fix ? " · دقة " + Math.round(Gps.lastAccuracy) + " م" : "")
+                    + " · أقمار " + Gps.sky() + (Gps.lastAccuracy >= 0 && fix ? " · دقة " + Math.round(Gps.lastAccuracy) + " م" : "")
                     + (fix ? "" : " · " + Gps.nmeaState) + " · حرارة " + Health.temperature(this) + "°");
         }
         Gps.fixes = 0;
@@ -173,6 +205,7 @@ public class Tracker extends Service implements Gps.Out {
         if (self == this) self = null;
         watch.removeCallbacksAndMessages(null);
         OverlayHost.serviceGone(this);
+        if (shake != null) shake.stop();
         if (gps != null) gps.stop();
         super.onDestroy();
     }

@@ -55,6 +55,25 @@ final class DimHost implements Panel.Host {
     private Panel panel;
     private int level = 100;
     private boolean cameraActive;
+    /** Our own rear camera screen is up (it runs in another process and says so). */
+    private boolean rearShown;
+    private final Runnable rearGone = new Runnable() {
+        @Override
+        public void run() {
+            rearShown = false;
+            applyDim();
+        }
+    };
+    private final android.content.BroadcastReceiver rearReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, android.content.Intent i) {
+            handler.removeCallbacks(rearGone);
+            rearShown = i.getBooleanExtra("shown", false);
+            // In case it never gets to say that it closed.
+            if (rearShown) handler.postDelayed(rearGone, 130_000L);
+            applyDim();
+        }
+    };
     private long lastClose;
 
     private final Runnable tick = new Runnable() {
@@ -73,6 +92,14 @@ final class DimHost implements Panel.Host {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** A name that sounds like the unit's own camera screen (for the report). */
+    static boolean cameraName(String name) {
+        if (name == null) return false;
+        String low = name.toLowerCase(java.util.Locale.US);
+        for (String w : CAMERA_WORDS) if (low.contains(w)) return true;
+        return low.contains("avin") || low.contains("cvbs") || low.contains(".ahd") || low.contains("dvr");
     }
 
     private DimHost(Context c, int type, boolean viaA11y) {
@@ -116,6 +143,11 @@ final class DimHost implements Panel.Host {
             dimView = null;
         }
         if (Store.handleOn(ctx)) showHandle(true);
+        try {
+            ctx.registerReceiver(rearReceiver, new android.content.IntentFilter(RearCamActivity.SHOWN), CamCard.PERMISSION, handler);
+        } catch (Throwable ignored) {
+            // the rear camera only stays as dark as the rest
+        }
         applySystem();
         applyDim();
         autoCheck(true);
@@ -150,6 +182,11 @@ final class DimHost implements Panel.Host {
 
     private void cleanup() {
         handler.removeCallbacksAndMessages(null);
+        try {
+            ctx.unregisterReceiver(rearReceiver);
+        } catch (Throwable ignored) {
+            // not registered
+        }
         removeView(panel == null ? null : panel.root);
         panel = null;
         removeView(handle);
@@ -167,7 +204,7 @@ final class DimHost implements Panel.Host {
     String state() {
         return "via " + (viaAccessibility ? "accessibility" : "overlay permission") + " · type " + windowType
                 + " · level " + level + " · dim window " + (dimView != null) + " · handle " + (handle != null)
-                + " · reverse camera " + cameraActive;
+                + " · reverse camera " + cameraActive + " · our rear screen " + rearShown;
     }
 
     int level() {
@@ -225,6 +262,35 @@ final class DimHost implements Panel.Host {
     }
 
     @Override
+    public void onRear() {
+        hidePanel();
+        openRear(ctx);
+    }
+
+    static void openRear(Context c) {
+        try {
+            c.startActivity(new android.content.Intent(c, RearCamActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (Throwable t) {
+            com.carunit.shared.Events.add(c, "ما قدرت أفتح شاشة الكاميرا الخلفية: " + t);
+        }
+    }
+
+    @Override
+    public void onMark() {
+        hidePanel();
+        com.carunit.shared.Events.add(ctx, "★★ ضغطت «صار شي الحين»");
+        try {
+            ctx.sendBroadcast(new android.content.Intent("com.carunit.home.MARK")
+                    .setComponent(new android.content.ComponentName(CamCard.CAMS, CamCard.CAMS + ".HomeShown"))
+                    .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES), CamCard.PERMISSION);
+        } catch (Throwable ignored) {
+            // ours has it
+        }
+        android.widget.Toast.makeText(ctx, "سجّلت اللحظة. كمّل طريقك، وصدّر السجل بعدين.", android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    @Override
     public void onClose() {
         hidePanel();
         lastClose = SystemClock.uptimeMillis();
@@ -274,6 +340,16 @@ final class DimHost implements Panel.Host {
             float downY;
             int startY;
             boolean dragging;
+            boolean held;
+            /** Held: the rear camera right away, over any app. */
+            final Runnable hold = new Runnable() {
+                @Override
+                public void run() {
+                    held = true;
+                    h.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    onRear();
+                }
+            };
 
             @Override
             public boolean onTouch(View v, MotionEvent e) {
@@ -282,10 +358,15 @@ final class DimHost implements Panel.Host {
                         downY = e.getRawY();
                         startY = handleLp.y;
                         dragging = false;
+                        held = false;
+                        handler.postDelayed(hold, 700);
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         float dy = e.getRawY() - downY;
-                        if (!dragging && Math.abs(dy) > slop) dragging = true;
+                        if (!dragging && !held && Math.abs(dy) > slop) {
+                            dragging = true;
+                            handler.removeCallbacks(hold);
+                        }
                         if (dragging) {
                             handleLp.y = Math.max(0, Math.min(maxY, startY + Math.round(dy)));
                             try {
@@ -295,7 +376,12 @@ final class DimHost implements Panel.Host {
                             }
                         }
                         return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        handler.removeCallbacks(hold);
+                        return true;
                     case MotionEvent.ACTION_UP:
+                        handler.removeCallbacks(hold);
+                        if (held) return true;
                         if (dragging) Store.setHandleY(ctx, handleLp.y);
                         else togglePanel();
                         return true;
@@ -354,7 +440,7 @@ final class DimHost implements Panel.Host {
 
     private void applyDim() {
         if (dimView == null) return;
-        float a = cameraActive ? 0f : Store.dim(level);
+        float a = cameraActive || rearShown && Store.cameraPause(ctx) ? 0f : Store.dim(level);
         dimView.setBackgroundColor(Color.argb(Math.round(a * 255f), 0, 0, 0));
         // By day there is nothing to darken: without the layer over the whole screen every app draws lighter.
         dimView.setVisibility(a > 0.004f ? View.VISIBLE : View.GONE);

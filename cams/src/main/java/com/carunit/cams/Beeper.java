@@ -148,6 +148,14 @@ final class Beeper {
                 t = ToneGenerator.TONE_PROP_NACK;
                 ms = 400;
                 break;
+            case Engine.SOUND_LOST:
+                t = ToneGenerator.TONE_CDMA_ABBR_INTERCEPT;
+                ms = 700;
+                break;
+            case Engine.SOUND_BACK:
+                t = ToneGenerator.TONE_SUP_CONFIRM;
+                ms = 400;
+                break;
             default:
                 t = ToneGenerator.TONE_PROP_ACK;
                 ms = 350;

@@ -271,6 +271,70 @@ sleep 3
 shot main-after-drive
 alive
 
+step "The position goes while driving: a sound and a note over the app in front, and again when it is back"
+adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1
+read -r lat lng <<< "${ROUTE[60]}"; geo "$lat" "$lng"; sleep 1
+read -r lat lng <<< "${ROUTE[61]}"; geo "$lat" "$lng"; sleep 1
+read -r lat lng <<< "${ROUTE[62]}"; geo "$lat" "$lng"; sleep 1
+adb shell settings put secure location_mode 0
+sleep 21
+shot no-position-note
+adb shell settings put secure location_mode 3
+sleep 2
+for i in 63 64 65 66; do
+    read -r lat lng <<< "${ROUTE[$i]}"; geo "$lat" "$lng"; sleep 1
+done
+sleep 3
+shot position-back-note
+adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep -E "التنبيهات واقفة|رجعت التنبيهات" | tail -4
+
+step "The rear camera without reverse: from the dock, then held on the floating button over another app"
+adb shell pm grant com.carunit.home android.permission.CAMERA
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+tap "الكاميرا الخلفية" && sleep 5 && shot rear-camera
+tap "ملء الشاشة" && shot rear-camera-fill
+tap "ملء الشاشة"
+tap "إغلاق" && sleep 2 && shot rear-closed
+adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1
+sleep 2
+adb shell input swipe 40 360 40 360 1000
+sleep 6
+shot rear-over-app
+adb shell input keyevent KEYCODE_BACK
+sleep 3
+shot rear-back-to-app
+adb shell ps -A 2> /dev/null | grep "carunit.home"
+adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | grep "الخلفية" | tail -6
+
+step "«Something happened now»: the mark in both diaries and the drive around it"
+adb shell input tap 40 360
+sleep 2
+shot panel
+adb shell input tap 318 480
+sleep 24
+shot marked
+adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | grep "صار شي" | tail -2
+adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep "صار شي" | tail -2
+adb shell head -c 700 /data/data/$PKG/files/tracks.txt 2> /dev/null; echo
+adb shell grep -c . /data/data/$PKG/files/tracks.txt 2> /dev/null
+
+step "The unit's own log, with the permission a command gives"
+adb shell pm grant $PKG android.permission.READ_LOGS
+adb shell appops set $PKG GET_USAGE_STATS allow
+sleep 4
+adb shell input keyevent KEYCODE_HOME
+sleep 30
+alive
+adb shell am start -n $PKG/.SetupActivity > /dev/null 2>&1
+sleep 3
+for k in 1 2 3; do adb shell input swipe 960 620 960 140 400; sleep 1; done
+shot setup-log
+adb shell ls -l /data/data/$PKG/files/
+adb shell cat /data/data/$PKG/files/boots.txt 2> /dev/null | head -20
+adb shell tail -5 /data/data/$PKG/files/syslog.txt 2> /dev/null
+adb shell input keyevent KEYCODE_HOME
+
 step "Speed limit sheet: drive mode's big button, then a long press on the launcher's card"
 # Standing at the end of the route, a fresh fix every second (nothing alerting or flashing,
 # so the screens can be read).
@@ -376,6 +440,13 @@ echo "--- cameras diary"
 adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | tail -40
 echo "--- launcher diary"
 adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | tail -40
+
+step "What was kept of the run before the restart, and why the system says it started"
+sleep 55
+adb shell ls -l /data/data/$PKG/files/
+adb shell cat /data/data/$PKG/files/boots.txt 2> /dev/null | tail -60 | cut -c1-200
+adb shell "cat /data/data/$PKG/files/before-*.txt" 2> /dev/null | tail -12 | cut -c1-200
+adb shell tail -8 /data/data/$PKG/files/syslog.txt 2> /dev/null | cut -c1-200
 
 step "Export the report from the launcher settings: one file with both apps"
 adb shell am start -n com.carunit.home/.SetupActivity --ez export true > /dev/null 2>&1
