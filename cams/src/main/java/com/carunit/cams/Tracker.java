@@ -11,11 +11,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.location.GnssStatus;
 import android.location.Location;
-import android.location.LocationListener;
-import android.location.LocationManager;
-import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.os.Handler;
@@ -123,7 +119,9 @@ public class Tracker extends Service implements Gps.Out {
                 String line = Health.alive(core.app, kmh);
                 if (line == null) return;
                 java.util.List<Health.Reboot> r = Health.parse(line);
-                if (!r.isEmpty()) Events.add(core.app, "!! المسجل كله طفى واشتغل من نفسه: آخر لحظة " + r.get(0).text());
+                if (r.isEmpty()) return;
+                Events.add(core.app, (r.get(0).driving() ? "!! المسجل كله طفى وأنت تسوق واشتغل من جديد: آخر لحظة "
+                        : "المسجل اشتغل من جديد (كان طافي بالكامل، مو سكون): آخر لحظة ") + r.get(0).text());
             }
         });
     }

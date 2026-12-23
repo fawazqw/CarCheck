@@ -11,8 +11,8 @@ android {
         minSdk 26
         // The unit runs Android 10.
         targetSdk 29
-        versionCode 20
-        versionName '2.0.0'
+        versionCode 21
+        versionName '2.0.1'
     }
 
     signingConfigs {

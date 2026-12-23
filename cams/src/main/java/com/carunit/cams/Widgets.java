@@ -2,16 +2,14 @@ package com.carunit.cams;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Small drawn pieces (progress ring and bar, the speed limit sign) and settings controls. */
+/** Small drawn pieces (the progress ring) and settings controls. */
 final class Widgets {
     private Widgets() {}
 
@@ -52,88 +50,6 @@ final class Widgets {
             box.set(cx - r, cy - r, cx + r, cy + r);
             c.drawCircle(cx, cy, r, track);
             if (progress > 0.002f) c.drawArc(box, -90f, 360f * progress, false, fill);
-        }
-    }
-
-    /** A thin bar that fills from the right (the start in Arabic) as the camera gets closer. */
-    static final class Bar extends View {
-        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF r = new RectF();
-        private float progress;
-
-        Bar(Context c) {
-            super(c);
-            track.setColor(0xFF1F1F1F);
-            fill.setColor(U.ACCENT);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-
-        void set(float p, int color) {
-            p = Math.max(0f, Math.min(1f, p));
-            if (Math.abs(p - progress) < 0.002f && fill.getColor() == color) return;
-            progress = p;
-            fill.setColor(color);
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = getWidth();
-            float h = getHeight();
-            r.set(0, 0, w, h);
-            c.drawRoundRect(r, h / 2f, h / 2f, track);
-            if (progress > 0.002f) {
-                r.set(w - w * progress, 0, w, h);
-                c.drawRoundRect(r, h / 2f, h / 2f, fill);
-            }
-        }
-    }
-
-    /** The round speed limit sign: white face, red ring, the number in the middle ("—" when unknown). */
-    static final class LimitSign extends View {
-        private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private String value = "—";
-        private boolean known;
-        private final float ringFrac;
-
-        LimitSign(Context c, float ringFrac) {
-            super(c);
-            this.ringFrac = ringFrac;
-            ring.setStyle(Paint.Style.STROKE);
-            text.setTextAlign(Paint.Align.CENTER);
-            Typeface t = U.face(U.W_BOLD);
-            if (t != null) text.setTypeface(t);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-        }
-
-        void set(int limit) {
-            String v = limit > 0 ? String.valueOf(limit) : "—";
-            if (v.equals(value) && known == (limit > 0)) return;
-            value = v;
-            known = limit > 0;
-            setContentDescription(known ? "حد السرعة " + limit : "حد السرعة غير معروف");
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = Math.min(getWidth(), getHeight());
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
-            float sw = w * ringFrac;
-            face.setColor(known ? Color.WHITE : 0xFF151515);
-            ring.setColor(known ? U.SIGN_RED : 0xFF3A3A3A);
-            ring.setStrokeWidth(sw);
-            c.drawCircle(cx, cy, w / 2f - sw / 2f, face);
-            c.drawCircle(cx, cy, w / 2f - sw / 2f, ring);
-            text.setColor(known ? 0xFF111111 : 0xFF8E8E8E);
-            float size = w * (value.length() >= 3 ? 0.34f : 0.4f);
-            text.setTextSize(size);
-            Paint.FontMetrics fm = text.getFontMetrics();
-            c.drawText(value, cx, cy - (fm.ascent + fm.descent) / 2f, text);
         }
     }
 

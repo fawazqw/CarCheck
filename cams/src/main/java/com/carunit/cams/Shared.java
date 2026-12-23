@@ -30,7 +30,8 @@ final class Shared {
             boolean fresh = Core.fresh(l, 10_000L);
             i.putExtra("fix", fresh);
             // Without a position the card says so, and how the search goes.
-            i.putExtra("searching", !fresh && Tracker.running);
+            i.putExtra("searching", !fresh);
+            i.putExtra("running", Tracker.running);
             i.putExtra("satUsed", Gps.satUsed);
             i.putExtra("satSeen", Gps.satSeen);
             i.putExtra("searchSec", Gps.searchingSince == 0 ? 0 : (int) ((SystemClock.elapsedRealtime() - Gps.searchingSince) / 1000));

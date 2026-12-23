@@ -11,7 +11,6 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.drawable.ColorDrawable;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -651,6 +650,8 @@ final class OverlayHost implements Core.Watcher {
     /** Darkens our windows as much as the launcher dims the rest of the screen. */
     private void applyDim(View v) {
         if (v == null) return;
+        // Only inside the window's rounded shape: a dark box round it showed over a light app.
+        v.setClipToOutline(true);
         v.setForeground(dim > 0.01f ? new ColorDrawable(Color.argb(Math.round(dim * 255f), 0, 0, 0)) : null);
     }
 

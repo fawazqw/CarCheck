@@ -376,9 +376,13 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
             centered = true;
             map.setFollow(true);
         }
-        if (map.selected() != null) fillCallout(map.selected());
-        if (l.time - listAt > 10_000L) {
+        Site sel = map.selected();
+        if (sel != null && awayText != null) U.set(awayText, away(sel));
+        // The list is by distance: again only after the car has moved on.
+        if (l.time - listAt > 10_000L && Geo.dist(listLat, listLng, l.lat, l.lng) > 150) {
             listAt = l.time;
+            listLat = l.lat;
+            listLng = l.lng;
             refreshSites();
         }
     }
@@ -429,6 +433,14 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         adapter.notifyDataSetChanged();
     }
 
+    private TextView awayText;
+    private double listLat;
+    private double listLng;
+
+    private String away(Site s) {
+        return map.hasMe() ? Overlays.distText((int) Math.round(Geo.dist(map.meLat(), map.meLng(), s.lat, s.lng))) : "—";
+    }
+
     private void fillCallout(final Site s) {
         callout.removeAllViews();
         callout.setBackground(U.box(0xF20B0B0B, 0xFF2A2A2A, 20));
@@ -446,6 +458,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         int wb = s.watchBearing();
         info += wb >= 0 ? " · يرصد اللي رايحين " + Text.compass(wb) : " · يرصد الاتجاهين";
         if (s.muted) info += " · مكتوم";
+        if (!s.away.isEmpty()) info += " · مستثناة من طريق";
         if (!TextUtils.isEmpty(s.note)) info += " · " + s.note;
         TextView it = U.text(this, info, 13.5f, U.TEXT2, U.W_REGULAR);
         callout.addView(it, U.m(U.matchWrap(), 0, 6, 0, 0));
@@ -456,8 +469,9 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         if (s.type != Site.LIMIT) {
             stats.addView(stat("سرعة الرصد", s.type == Site.BELT ? "—" : det > 0 ? String.valueOf(det) : "—"), new LinearLayout.LayoutParams(0, WRAP, 1f));
         }
-        String away = map.hasMe() ? Overlays.distText((int) Math.round(Geo.dist(map.meLat(), map.meLng(), s.lat, s.lng))) : "—";
-        stats.addView(stat("يبعد", away), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        LinearLayout as = stat("يبعد", away(s));
+        awayText = (TextView) as.getChildAt(1);
+        stats.addView(as, new LinearLayout.LayoutParams(0, WRAP, 1f));
         callout.addView(stats, U.m(U.matchWrap(), 0, 10, 0, 0));
 
         if (s.type == Site.SPEED) {
@@ -475,6 +489,14 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
                 }
             }), U.m(new LinearLayout.LayoutParams(0, U.u(40), 1f), 7, 0, 0, 0));
             callout.addView(r1, U.m(U.matchWrap(), 0, 12, 0, 0));
+        }
+        if (!s.away.isEmpty()) {
+            callout.addView(Screen.button(this, -1, "رجّع تنبيهها على كل الطرق", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    core.store.setAway(s.id, "");
+                }
+            }), U.m(new LinearLayout.LayoutParams(MATCH, U.u(40)), 0, 12, 0, 0));
         }
         LinearLayout r2 = U.row(this);
         r2.addView(Screen.button(this, -1, "قوقل ماب", false, new View.OnClickListener() {
@@ -500,7 +522,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         callout.addView(r2, U.m(U.matchWrap(), 0, 8, 0, 0));
     }
 
-    private View stat(String label, String value) {
+    private LinearLayout stat(String label, String value) {
         LinearLayout c = U.col(this);
         c.addView(U.text(this, label, 13, U.TEXT3, U.W_REGULAR), U.wrap());
         c.addView(U.text(this, value, 21, U.TEXT, U.W_BOLD), U.m(U.wrap(), 0, 2, 0, 0));

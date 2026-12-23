@@ -91,6 +91,22 @@ adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP
 adb logcat -c; adb logcat -b crash -c
 
+step "Update over an older version: the sites stay and are put on their roads"
+if curl -fsSL --max-time 120 -o /tmp/old-cams.apk https://github.com/fawazqw/CarCheck/releases/download/v30/CarCams.apk; then
+    adb install -r /tmp/old-cams.apk
+    adb shell pm grant $PKG android.permission.READ_EXTERNAL_STORAGE
+    adb push "$DIR/sites.xlsx" /sdcard/Download/sites.xlsx > /dev/null
+    adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/sites.xlsx \
+        -t application/vnd.openxmlformats-officedocument.spreadsheetml.sheet -n $PKG/.MainActivity > /dev/null
+    sleep 9
+    adb install -r "$CAMS_APK"
+    adb shell am start -n $PKG/.MainActivity > /dev/null 2>&1
+    sleep 8
+    shot updated-over-v30
+    adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep -E "بدأ|ربطت|الخريطة|خطأ" | tail -8
+    adb uninstall $PKG > /dev/null
+fi
+
 step "Install"
 adb install -r "$HOME_APK"
 adb install -r "$CAMS_APK"
@@ -213,6 +229,13 @@ face 17 star
 face 23 moon
 face 4 rings
 adb shell cat /data/data/com.carunit.home/shared_prefs/home.xml 2> /dev/null | grep -E "wText|wTemp|wTime|clockStyle" | tee "$OUT/launcher-prefs.txt"
+
+step "No position: the card says it is looking for it"
+adb shell settings put secure location_mode 0
+sleep 16
+shot card-searching
+adb shell settings put secure location_mode 3
+sleep 4
 
 step "Drive the test route"
 mapfile -t ROUTE < "$DIR/route.txt"

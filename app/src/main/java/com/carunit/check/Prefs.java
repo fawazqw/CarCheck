@@ -3,8 +3,6 @@ package com.carunit.check;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 

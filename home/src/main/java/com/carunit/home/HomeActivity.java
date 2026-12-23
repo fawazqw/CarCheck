@@ -19,7 +19,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -95,13 +94,14 @@ public class HomeActivity extends Activity {
         @Override
         public void onReceive(Context c, Intent i) {
             if (camCard == null) return;
-            lastCamWord = android.os.SystemClock.elapsedRealtime();
+            // A word from an app whose location service could not start is not a sign that it works.
+            if (i.getBooleanExtra("running", true)) lastCamWord = android.os.SystemClock.elapsedRealtime();
             boolean fix = i.getBooleanExtra("fix", false);
             wordsThisMinute++;
             if (fix) freshThisMinute++;
             if (!heardSinceStart) {
                 heardSinceStart = true;
-                Events.add(HomeActivity.this, "أول كلمة من الكاميرات بعد " + (lastCamWord - startedAt) / 1000 + " ث، فيها موقع: " + (fix ? "نعم" : "لا"));
+                Events.add(HomeActivity.this, "أول كلمة من الكاميرات بعد " + (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000 + " ث، فيها موقع: " + (fix ? "نعم" : "لا"));
             }
             main.removeCallbacks(camStale);
             boolean up = camCard.update(i);

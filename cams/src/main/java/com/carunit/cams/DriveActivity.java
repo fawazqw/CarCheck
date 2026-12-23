@@ -1,5 +1,6 @@
 package com.carunit.cams;
 
+import com.carunit.shared.LimitSign;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,8 +13,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 /** The map follows the car with the road ahead pointing up; the panel shows speed, limit and the next cameras. */
@@ -27,7 +26,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
     private TextView speed;
     private TextView status;
     private TextView road;
-    private Widgets.LimitSign sign;
+    private LimitSign sign;
     private LinearLayout upcoming;
 
     @Override
@@ -48,11 +47,14 @@ public class DriveActivity extends Activity implements Core.Watcher {
         waitForRoads();
         Engine.Live l = core.live();
         if (l.hasFix) onLive(l);
+        main.removeCallbacks(stale);
+        main.post(stale);
     }
 
     @Override
     protected void onPause() {
         core.removeWatcher(this);
+        main.removeCallbacks(stale);
         super.onPause();
     }
 
@@ -99,7 +101,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
         road.setSingleLine(true);
         sc.addView(road, U.m(U.wrap(), 0, 2, 0, 0));
         head.addView(sc, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        sign = new Widgets.LimitSign(this, 0.1f);
+        sign = new LimitSign(this, 0.1f);
         head.addView(sign, U.lp(U.u(77), U.u(77)));
         p.addView(head, U.matchWrap());
 
@@ -149,26 +151,26 @@ public class DriveActivity extends Activity implements Core.Watcher {
     public void onLive(Engine.Live l) {
         if (!l.hasFix) return;
         map.setMe(l.lat, l.lng, l.heading, l.moving);
-        speed.setText(String.valueOf(Math.round(l.kmh)));
+        U.set(speed, String.valueOf(Math.round(l.kmh)));
         sign.set(l.limit);
         if (l.limit <= 0) {
-            status.setText("حد السرعة غير معروف هنا");
+            U.set(status, "حد السرعة غير معروف هنا");
             status.setTextColor(U.TEXT2);
             speed.setTextColor(U.TEXT);
         } else if (l.overDetect) {
-            status.setText("فوق سرعة الرصد");
+            U.set(status, "فوق سرعة الرصد");
             status.setTextColor(U.BAD);
             speed.setTextColor(U.BAD);
         } else if (l.over) {
-            status.setText("فوق حد الطريق");
+            U.set(status, "فوق حد الطريق");
             status.setTextColor(U.WARN);
             speed.setTextColor(U.WARN);
         } else {
-            status.setText("ضمن الحد");
+            U.set(status, "ضمن الحد");
             status.setTextColor(U.GOOD);
             speed.setTextColor(U.TEXT);
         }
-        road.setText(l.road == null || l.road.isEmpty() ? "" : "على " + l.road);
+        U.set(road, l.road == null || l.road.isEmpty() ? "" : "على " + l.road);
         fillUpcoming(l);
     }
 
@@ -177,38 +179,34 @@ public class DriveActivity extends Activity implements Core.Watcher {
         // shown by the overlay service
     }
 
-    /** Up to three cameras ahead within 10 km, nearest first. */
-    private void fillUpcoming(final Engine.Live l) {
-        List<Site> ahead = new ArrayList<>();
-        for (Site s : core.store.near(l.lat, l.lng, 10_000)) {
-            if (!s.camera() || !Prefs.typeOn(this, s.type)) continue;
-            double ang = Geo.diff(Geo.bearing(l.lat, l.lng, s.lat, s.lng), l.heading);
-            boolean same = l.roadKey != null && l.roadKey.equals(s.roadKey);
-            if (ang > (same ? 75 : 35)) continue;
-            int wb = s.watchBearing();
-            if (wb >= 0 && Geo.diff(l.heading, wb) > 60) continue;
-            ahead.add(s);
-        }
-        Collections.sort(ahead, new Comparator<Site>() {
-            @Override
-            public int compare(Site a, Site b) {
-                return Double.compare(Geo.dist(l.lat, l.lng, a.lat, a.lng), Geo.dist(l.lat, l.lng, b.lat, b.lng));
-            }
-        });
-        upcoming.removeAllViews();
-        if (ahead.isEmpty()) {
-            upcoming.addView(U.text(this, "ما فيه كاميرات قدامك في العشرة كيلو الجاية", 14, U.TEXT3, U.W_REGULAR), U.wrap());
+    /** Which cameras the rows stand for, and the text of each distance. */
+    private String rowsFor = "?";
+    private final List<TextView> rowDist = new ArrayList<>();
+
+    /** Up to three cameras along the road ahead, nearest first. The rows stay; only the metres change. */
+    private void fillUpcoming(Engine.Live l) {
+        StringBuilder key = new StringBuilder();
+        for (Site s : l.upcoming) key.append(s.id).append('|').append(s.status).append('|');
+        if (key.toString().equals(rowsFor)) {
+            for (int i = 0; i < rowDist.size() && i < l.upcomingDist.length; i++) U.set(rowDist.get(i), Overlays.distText(l.upcomingDist[i]));
             return;
         }
-        for (int i = 0; i < Math.min(3, ahead.size()); i++) {
-            Site s = ahead.get(i);
+        rowsFor = key.toString();
+        rowDist.clear();
+        upcoming.removeAllViews();
+        if (l.upcoming.isEmpty()) {
+            upcoming.addView(U.text(this, "ما فيه كاميرات على طريقك في الثمانية كيلو الجاية", 14, U.TEXT3, U.W_REGULAR), U.wrap());
+            return;
+        }
+        for (int i = 0; i < l.upcoming.size(); i++) {
+            Site s = l.upcoming.get(i);
             boolean first = i == 0;
             LinearLayout r = U.row(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setBackground(U.box(first ? 0xFF0E0E0E : 0xFF0C0C0C, first ? U.ACCENT : 0xFF1C1C1C, 17));
             r.setPadding(U.u(14), U.u(first ? 12 : 8), U.u(14), U.u(first ? 12 : 8));
-            int d = (int) Math.round(Geo.dist(l.lat, l.lng, s.lat, s.lng));
-            TextView dist = U.text(this, Overlays.distText(d), first ? 30 : 20, first ? U.TEXT : 0xFFCFCFCF, U.W_MEDIUM);
+            TextView dist = U.text(this, Overlays.distText(l.upcomingDist[i]), first ? 30 : 20, first ? U.TEXT : 0xFFCFCFCF, U.W_MEDIUM);
+            rowDist.add(dist);
             r.addView(dist, U.lp(U.u(first ? 110 : 80), WRAP));
             LinearLayout col = U.col(this);
             col.addView(U.text(this, "موقع " + s.id, first ? 16 : 14.5f, U.TEXT, U.W_MEDIUM), U.wrap());
@@ -224,4 +222,18 @@ public class DriveActivity extends Activity implements Core.Watcher {
             upcoming.addView(r, U.m(U.matchWrap(), 0, i == 0 ? 0 : 8, 0, 0));
         }
     }
+
+    /** Every two seconds: without a position the last speed must not stay up as if it were now. */
+    private final Runnable stale = new Runnable() {
+        @Override
+        public void run() {
+            main.postDelayed(this, 2000L);
+            if (Core.fresh(core.live(), 5000L)) return;
+            U.set(speed, "—");
+            speed.setTextColor(U.TEXT3);
+            U.set(status, "يبحث عن GPS");
+            status.setTextColor(U.WARN);
+            U.set(road, Gps.satSeen > 0 ? "الأقمار " + Math.max(0, Gps.satUsed) + " من " + Gps.satSeen : "");
+        }
+    };
 }

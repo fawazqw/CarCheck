@@ -8,7 +8,6 @@ import android.media.MediaPlayer;
 import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Handler;
-import android.os.Looper;
 
 import java.io.File;
 
@@ -22,13 +21,17 @@ final class Beeper {
     private final Context ctx;
     private final AudioManager am;
     private MediaPlayer player;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    /** Sounds are made on their own thread: the engine never waits for one. */
+    private final Handler main;
     private ToneGenerator tone;
     private AudioFocusRequest focus;
 
     Beeper(Context c) {
         ctx = c;
         am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        android.os.HandlerThread t = new android.os.HandlerThread("sounds");
+        t.start();
+        main = new Handler(t.getLooper());
     }
 
     /** The file a recorded or picked sound of a camera type is kept in. */
@@ -38,7 +41,16 @@ final class Beeper {
         return new File(d, "type" + type);
     }
 
-    void play(int kind, int type) {
+    void play(final int kind, final int type) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                now(kind, type);
+            }
+        });
+    }
+
+    private void now(int kind, int type) {
         if (kind == Engine.SOUND_START && type >= 0) {
             int k = Prefs.soundKind(ctx, type);
             if (k == Prefs.SOUND_NONE) return;
@@ -58,62 +70,49 @@ final class Beeper {
     }
 
     /** Plays a sound up to MAX_CLIP long; false when it cannot be played (then the beep is used). */
-    private boolean clip(final Uri uri) {
-        final boolean[] ok = {false};
-        final Object lock = new Object();
-        Runnable r = new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    stopClip();
-                    MediaPlayer mp = new MediaPlayer();
-                    mp.setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build());
-                    mp.setDataSource(ctx, uri);
-                    mp.prepare();
-                    mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                        @Override
-                        public void onCompletion(MediaPlayer m) {
-                            stopClip();
-                        }
-                    });
-                    duck();
-                    mp.start();
-                    player = mp;
-                    long len = mp.getDuration() > 0 ? Math.min(mp.getDuration(), MAX_CLIP) : MAX_CLIP;
-                    main.removeCallbacksAndMessages(null);
-                    main.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            stopClip();
-                        }
-                    }, len + 50);
-                    ok[0] = true;
-                } catch (Throwable t) {
-                    stopClip();
-                    ok[0] = false;
+    private boolean clip(Uri uri) {
+        try {
+            stopClip();
+            MediaPlayer mp = new MediaPlayer();
+            player = mp;
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            mp.setDataSource(ctx, uri);
+            mp.prepare();
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer m) {
+                    if (m == player) stopClip();
                 }
-                synchronized (lock) {
-                    lock.notifyAll();
-                }
-            }
-        };
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            r.run();
-            return ok[0];
+            });
+            duck();
+            mp.start();
+            long len = mp.getDuration() > 0 ? Math.min(mp.getDuration(), MAX_CLIP) : MAX_CLIP;
+            main.removeCallbacks(endClip);
+            main.removeCallbacks(endBeep);
+            main.postDelayed(endClip, len + 50);
+            return true;
+        } catch (Throwable t) {
+            stopClip();
+            return false;
         }
-        synchronized (lock) {
-            main.post(r);
-            try {
-                lock.wait(3000);
-            } catch (InterruptedException ignored) {
-                // fall back to the beep
-            }
-        }
-        return ok[0];
     }
+
+    private final Runnable endClip = new Runnable() {
+        @Override
+        public void run() {
+            stopClip();
+        }
+    };
+
+    private final Runnable endBeep = new Runnable() {
+        @Override
+        public void run() {
+            release();
+        }
+    };
 
     private void stopClip() {
         MediaPlayer mp = player;
@@ -158,13 +157,9 @@ final class Beeper {
             if (tone == null) tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 95);
             duck();
             tone.startTone(t, ms);
-            main.removeCallbacksAndMessages(null);
-            main.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    release();
-                }
-            }, ms + 400L);
+            main.removeCallbacks(endBeep);
+            // A clip still playing gives the music back itself.
+            if (player == null) main.postDelayed(endBeep, ms + 400L);
         } catch (Throwable ignored) {
             tone = null;
         }

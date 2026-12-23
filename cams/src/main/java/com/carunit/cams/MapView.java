@@ -193,22 +193,33 @@ final class MapView extends View {
         return headingUp && hasMe ? meHeading : 0f;
     }
 
+    /** Pixels for a degree east and north, turned with the map: worked out once for all the points of a frame. */
+    private double lngX;
+    private double lngY;
+    private double latX;
+    private double latY;
+    private double midX;
+    private double midY;
+
+    private void prepare() {
+        double perLat = Geo.M_PER_DEG / mpp;
+        double perLng = perLat * Math.cos(Math.toRadians(cLat));
+        double a = Math.toRadians(-rot());
+        double ca = Math.cos(a);
+        double sa = Math.sin(a);
+        lngX = perLng * ca;
+        lngY = perLng * sa;
+        latX = perLat * sa;
+        latY = -perLat * ca;
+        midX = getWidth() / 2.0;
+        midY = getHeight() * anchorFrac;
+    }
+
     private void toScreen(double lat, double lng, float[] out) {
-        double k = Math.cos(Math.toRadians(cLat));
-        double dx = (lng - cLng) * k * Geo.M_PER_DEG / mpp;
-        double dy = -(lat - cLat) * Geo.M_PER_DEG / mpp;
-        float r = rot();
-        if (r != 0f) {
-            double a = Math.toRadians(-r);
-            double ca = Math.cos(a);
-            double sa = Math.sin(a);
-            double x2 = dx * ca - dy * sa;
-            double y2 = dx * sa + dy * ca;
-            dx = x2;
-            dy = y2;
-        }
-        out[0] = (float) (getWidth() / 2.0 + dx);
-        out[1] = (float) (getHeight() * anchorFrac + dy);
+        double dx = lng - cLng;
+        double dy = lat - cLat;
+        out[0] = (float) (midX + dx * lngX + dy * latX);
+        out[1] = (float) (midY + dx * lngY + dy * latY);
     }
 
     private double[] toLatLng(float x, float y) {
@@ -241,6 +252,7 @@ final class MapView extends View {
     }
 
     private Site hit(float x, float y) {
+        prepare();
         Site best = null;
         float bestD = U.u(22);
         for (Site s : sites) {
@@ -269,6 +281,7 @@ final class MapView extends View {
         int w = getWidth();
         int h = getHeight();
         if (w == 0 || h == 0) return;
+        prepare();
         double half = Math.hypot(w, h) * mpp / 2.0 + 50;
         double dLat = half / Geo.M_PER_DEG;
         double dLng = dLat / Math.max(0.2, Math.cos(Math.toRadians(cLat)));
@@ -282,7 +295,7 @@ final class MapView extends View {
         if (r == null) return;
         int level = Roads.DETAIL;
         if (mpp > 30 || r.tilesFor(Roads.DETAIL, minLat, minLng, maxLat, maxLng) > 36) level = Roads.OVERVIEW;
-        int maxCls = mpp > 14 ? 4 : 6;
+        int maxCls = mpp > 14 ? Roads.TERTIARY : mpp > 4 ? Roads.RESIDENTIAL : Roads.SERVICE;
         ways.clear();
         try {
             r.ways(level, minLat, minLng, maxLat, maxLng, ways);
@@ -290,8 +303,12 @@ final class MapView extends View {
             return;
         }
         for (Path p : paths) p.rewind();
+        int loLat = (int) (minLat * 1e6);
+        int hiLat = (int) (maxLat * 1e6);
+        int loLng = (int) (minLng * 1e6);
+        int hiLng = (int) (maxLng * 1e6);
         for (Roads.Way wy : ways) {
-            if (wy.cls > maxCls) continue;
+            if (wy.cls > maxCls || wy.maxLat < loLat || wy.minLat > hiLat || wy.maxLng < loLng || wy.minLng > hiLng) continue;
             Path p = paths[Math.min(6, wy.cls)];
             for (int k = 0; k < wy.lat.length; k++) {
                 toScreen(wy.lat[k] / 1e6, wy.lng[k] / 1e6, pt);
@@ -385,6 +402,8 @@ final class MapView extends View {
         icon.setAlpha(255);
     }
 
+    private final Path me = new Path();
+
     private void drawMe(Canvas c) {
         if (!hasMe) return;
         toScreen(meLat, meLng, pt);
@@ -395,7 +414,8 @@ final class MapView extends View {
         if (meMoving) {
             c.save();
             c.rotate(meHeading - rot(), pt[0], pt[1]);
-            Path a = new Path();
+            Path a = me;
+            a.rewind();
             float s = U.u(13);
             a.moveTo(pt[0], pt[1] - s);
             a.lineTo(pt[0] + s * 0.7f, pt[1] + s * 0.8f);

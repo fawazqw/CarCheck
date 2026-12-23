@@ -106,6 +106,9 @@ final class Engine {
         Alert alert;
         Site next;
         int nextDist = -1;
+        /** The next cameras along the road (up to three, nearest first), and the metres to each. */
+        List<Site> upcoming = java.util.Collections.emptyList();
+        int[] upcomingDist = {};
         /** How sure it is of the road under the car (0..1), and whether the car is on a road of the map. */
         float sure = 1f;
         boolean onMap = true;
@@ -176,8 +179,8 @@ final class Engine {
     private String lastLimitRoad;
 
     private long nextAt;
-    private Site next;
-    private int nextDist = -1;
+    private List<Site> upcoming = new ArrayList<>();
+    private int[] upcomingDist = {};
 
     /**
      * "Not on my road": ends the alert, and gives the camera's id and the ways it was thought to
@@ -409,8 +412,10 @@ final class Engine {
         if (now >= nextAt) {
             nextAt = now + 3000;
             findNext(lat, lng, headingOk, focus ? roads : null, now, sites, cfg);
-        } else if (next != null && moved > 0) {
-            nextDist = (int) Math.max(0, nextDist - Math.round(moved));
+        } else if (moved > 0 && upcomingDist.length > 0) {
+            int[] nearer = new int[upcomingDist.length];
+            for (int i = 0; i < nearer.length; i++) nearer[i] = (int) Math.max(0, upcomingDist[i] - Math.round(moved));
+            upcomingDist = nearer;
         }
 
         Live l = new Live();
@@ -429,8 +434,12 @@ final class Engine {
         l.over = over;
         l.overDetect = overDetect;
         l.alert = a;
-        l.next = next == null ? null : next.copy();
-        l.nextDist = nextDist;
+        l.upcoming = upcoming;
+        l.upcomingDist = upcomingDist;
+        if (!upcoming.isEmpty()) {
+            l.next = upcoming.get(0);
+            l.nextDist = upcomingDist[0];
+        }
         return l;
     }
 
@@ -543,38 +552,51 @@ final class Engine {
         return apart < (s.type == Site.SIGNAL && passedSite.type == Site.SIGNAL ? 90 : 25) && now - passedAt < 20_000L;
     }
 
+    /** The next cameras ahead within 8 km, along the road when the map knows it. */
     private void findNext(double lat, double lng, boolean headingOk, Roads roads, long now, Sites sites, Config cfg) {
-        next = null;
-        nextDist = -1;
-        if (!headingOk) return;
+        final List<Site> found = new ArrayList<>();
+        final java.util.Map<Site, Double> at = new java.util.IdentityHashMap<>();
         Path road = null;
         Matcher.Spot spot = roads == null ? null : matcher.best();
-        if (spot != null) {
+        if (headingOk && spot != null) {
             try {
                 road = Path.trace(roads, spot, 8000);
             } catch (RuntimeException e) {
                 road = null;
             }
         }
-        double nb = 8000;
-        for (Site s : sites.near(lat, lng, 8000)) {
-            if (!usable(s, cfg) || justPassed(s, now)) continue;
-            double d;
-            if (roads != null) {
-                if (road == null) continue;
-                d = road.along(s);
-                if (d < 0) continue;
-            } else {
-                d = Geo.dist(lat, lng, s.lat, s.lng);
-                if (Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading) > 35) continue;
+        if (headingOk && (roads == null || road != null)) {
+            for (Site s : sites.near(lat, lng, 8000)) {
+                if (!usable(s, cfg) || justPassed(s, now)) continue;
+                double d;
+                if (roads != null) {
+                    d = road.along(s);
+                    if (d < 0) continue;
+                } else {
+                    d = Geo.dist(lat, lng, s.lat, s.lng);
+                    if (Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading) > 35) continue;
+                    int wb = s.watchBearing();
+                    if (wb >= 0 && Geo.diff(heading, wb) > 60) continue;
+                }
+                found.add(s);
+                at.put(s, d);
             }
-            if (d >= nb) continue;
-            int wb = s.watchBearing();
-            if (roads == null && wb >= 0 && Geo.diff(heading, wb) > 60) continue;
-            nb = d;
-            next = s;
+            java.util.Collections.sort(found, new java.util.Comparator<Site>() {
+                @Override
+                public int compare(Site a, Site b) {
+                    return Double.compare(at.get(a), at.get(b));
+                }
+            });
         }
-        if (next != null) nextDist = (int) Math.round(nb);
+        int n = Math.min(3, found.size());
+        List<Site> three = new ArrayList<>(n);
+        int[] dist = new int[n];
+        for (int i = 0; i < n; i++) {
+            three.add(found.get(i).copy());
+            dist[i] = (int) Math.round(at.get(found.get(i)));
+        }
+        upcoming = three;
+        upcomingDist = dist;
     }
 
     /** A diary line about a camera, at most once in ten minutes for each kind and camera. */

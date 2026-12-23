@@ -283,7 +283,7 @@ public class MainActivity extends Activity {
         }
 
         if (r.rebootsKnown) {
-            m.add(new Model.Metric("طفى وأنت تسوق", r.rebootsDriving == 0 ? "ما صار" : r.rebootsDriving + (r.rebootsDriving > 2 && r.rebootsDriving < 11 ? " مرات" : " مرة"),
+            m.add(new Model.Metric("طفى وأنت تسوق", r.rebootsDriving == 0 ? "ما صار" : times(r.rebootsDriving),
                     "آخر أسبوع", r.rebootsDriving == 0 ? Model.OK : Model.BAD));
         }
 
@@ -645,6 +645,10 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- times the unit went off by itself
 
+    private static String times(int n) {
+        return n == 1 ? "مرة وحدة" : n == 2 ? "مرتين" : n + (n <= 10 ? " مرات" : " مرة");
+    }
+
     private View rebootsPage() {
         LinearLayout col = Ui.col(this);
         if (result == null) {
@@ -655,7 +659,7 @@ public class MainActivity extends Activity {
         LinearLayout head = Ui.card(this);
         String title = !r.rebootsKnown ? "ما قدرت أقرا السجل"
                 : r.reboots.isEmpty() ? "ما انطفى من نفسه من يوم بدأ التسجيل"
-                : r.rebootsDriving > 0 ? "انطفى وأنت تسوق " + r.rebootsDriving + " من المرات آخر أسبوع"
+                : r.rebootsDriving > 0 ? "انطفى وأنت تسوق " + times(r.rebootsDriving) + " آخر أسبوع"
                 : "ما انطفى وأنت تسوق آخر أسبوع";
         head.addView(Ui.text(this, title, 22, r.rebootsDriving > 0 ? Ui.BAD : Ui.TEXT, Ui.W_BOLD), Ui.matchWrap());
         String about = !r.rebootsKnown

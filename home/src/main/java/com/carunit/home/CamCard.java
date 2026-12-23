@@ -1,13 +1,10 @@
 package com.carunit.home;
 
+import com.carunit.shared.Bar;
+import com.carunit.shared.LimitSign;
 import com.carunit.shared.Events;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -50,7 +47,7 @@ final class CamCard {
     private final View idleDivider;
     private final TextView idleSpeed;
     private final TextView idleRoad;
-    private final Sign idleSign;
+    private final LimitSign idleSign;
     private final LinearLayout idleSpeedBox;
 
     /** Instead of the two: no position yet, or the cameras app is not running. */
@@ -65,7 +62,7 @@ final class CamCard {
     private final Bar nearBar;
     private final TextView nearSpeed;
     private final TextView nearDetect;
-    private final Sign nearSign;
+    private final LimitSign nearSign;
     private final LinearLayout nearSpeedBox;
 
     CamCard(Context c) {
@@ -106,7 +103,7 @@ final class CamCard {
         idleRoad.setMaxWidth(U.u(160));
         isc.addView(idleRoad, U.wrap());
         idleSpeedBox.addView(isc, U.wrap());
-        idleSign = new Sign(c);
+        idleSign = new LimitSign(c, 0.1f);
         idleSpeedBox.addView(idleSign, U.m(U.lp(U.u(51), U.u(51)), 15, 0, 0, 0));
         idle.addView(idleSpeedBox, U.wrap());
         // Fixed heights keep each sign concentric with the card's rounded end.
@@ -144,7 +141,7 @@ final class CamCard {
         nearDetect = U.text(c, "", 12, U.TEXT2, U.W_REGULAR);
         nsc.addView(nearDetect, U.wrap());
         nearSpeedBox.addView(nsc, U.wrap());
-        nearSign = new Sign(c);
+        nearSign = new LimitSign(c, 0.1f);
         nearSpeedBox.addView(nearSign, U.m(U.lp(U.u(56), U.u(56)), 17, 0, 0, 0));
         near.addView(nearSpeedBox, U.m(U.wrap(), 17, 0, 0, 0));
         root.addView(near, U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(78)));
@@ -305,80 +302,5 @@ final class CamCard {
         g.setStroke(Math.max(1, U.u(1.3f)), color);
         g.setCornerRadius(U.u(radius));
         return g;
-    }
-
-    /** The round speed limit sign. */
-    private static final class Sign extends View {
-        private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int limit;
-
-        Sign(Context c) {
-            super(c);
-            ring.setStyle(Paint.Style.STROKE);
-            text.setTextAlign(Paint.Align.CENTER);
-            Typeface t = U.face(U.W_BOLD);
-            if (t != null) text.setTypeface(t);
-        }
-
-        void set(int v) {
-            if (v == limit) return;
-            limit = v;
-            setContentDescription(v > 0 ? "حد السرعة " + v : "حد السرعة غير معروف");
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = Math.min(getWidth(), getHeight());
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
-            float sw = w * 0.1f;
-            boolean known = limit > 0;
-            face.setColor(known ? Color.WHITE : 0xFF151515);
-            ring.setColor(known ? 0xFFD7261E : 0xFF3A3A3A);
-            ring.setStrokeWidth(sw);
-            c.drawCircle(cx, cy, w / 2f - sw / 2f, face);
-            c.drawCircle(cx, cy, w / 2f - sw / 2f, ring);
-            String s = known ? String.valueOf(limit) : "—";
-            text.setColor(known ? 0xFF111111 : 0xFF8E8E8E);
-            text.setTextSize(w * (s.length() >= 3 ? 0.34f : 0.4f));
-            Paint.FontMetrics fm = text.getFontMetrics();
-            c.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2f, text);
-        }
-    }
-
-    /** The countdown bar, filling from the right. */
-    private static final class Bar extends View {
-        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF r = new RectF();
-        private float p;
-
-        Bar(Context c) {
-            super(c);
-            track.setColor(0xFF1F1F1F);
-        }
-
-        void set(float v, int color) {
-            float now = Math.max(0f, Math.min(1f, v));
-            if (now == p && fill.getColor() == color) return;
-            p = now;
-            fill.setColor(color);
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = getWidth();
-            float h = getHeight();
-            r.set(0, 0, w, h);
-            c.drawRoundRect(r, h / 2f, h / 2f, track);
-            if (p > 0.002f) {
-                r.set(w - w * p, 0, w, h);
-                c.drawRoundRect(r, h / 2f, h / 2f, fill);
-            }
-        }
     }
 }

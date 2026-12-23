@@ -1,5 +1,7 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Bar;
+import com.carunit.shared.LimitSign;
 import android.content.Context;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -142,7 +144,7 @@ final class Overlays {
     static final class RingBubble extends Bubble {
         private final TextView label;
         private final LinearLayout speedRow;
-        private final Widgets.LimitSign sign;
+        private final LimitSign sign;
         private final TextView speed;
         private final TextView detect;
         private final LinearLayout beltRow;
@@ -164,7 +166,7 @@ final class Overlays {
 
             speedRow = U.row(c);
             speedRow.setGravity(Gravity.CENTER_VERTICAL);
-            sign = new Widgets.LimitSign(c, 0.1f);
+            sign = new LimitSign(c, 0.1f);
             speedRow.addView(sign, U.lp(z.u(75), z.u(75)));
             LinearLayout sc = U.col(c);
             LinearLayout sv = U.row(c);
@@ -251,12 +253,12 @@ final class Overlays {
         private final TextView unit;
         private final TextView label;
         private final LinearLayout speedGroup;
-        private final Widgets.LimitSign sign;
+        private final LimitSign sign;
         private final TextView speed;
         private final TextView detect;
         private final TextView beltText;
         private final TextView state;
-        private final Widgets.Bar bar;
+        private final Bar bar;
 
         BarBubble(Context c, Sz z) {
             super(c, z, true);
@@ -302,7 +304,7 @@ final class Overlays {
             detect = z.text(c, "", 13, U.TEXT2, U.W_REGULAR);
             sc.addView(detect, U.wrap());
             speedGroup.addView(sc, U.wrap());
-            sign = new Widgets.LimitSign(c, 0.1f);
+            sign = new LimitSign(c, 0.1f);
             LinearLayout.LayoutParams sp = U.lp(z.u(64), z.u(64));
             sp.setMarginStart(z.u(12));
             speedGroup.addView(sign, sp);
@@ -317,7 +319,7 @@ final class Overlays {
             r2.setGravity(Gravity.CENTER_VERTICAL);
             state = z.text(c, "", 14.7f, U.GOOD, U.W_MEDIUM);
             r2.addView(state, U.wrap());
-            bar = new Widgets.Bar(c);
+            bar = new Bar(c);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, z.u(6.7f), 1f);
             bp.setMarginStart(z.u(13));
             r2.addView(bar, bp);
@@ -350,12 +352,12 @@ final class Overlays {
     static final class SignBubble extends Bubble {
         private final TextView label;
         private final Ico smallIcon;
-        private final Widgets.LimitSign sign;
+        private final LimitSign sign;
         private final Ico bigIcon;
         private final TextView detect;
         private final TextView dist;
         private final TextView unit;
-        private final Widgets.Bar bar;
+        private final Bar bar;
         private final TextView chip;
         private final TextView state;
 
@@ -376,7 +378,7 @@ final class Overlays {
 
             root.addView(new View(c), new LinearLayout.LayoutParams(1, 0, 1f));
             FrameLayout big = new FrameLayout(c);
-            sign = new Widgets.LimitSign(c, 0.09f);
+            sign = new LimitSign(c, 0.09f);
             big.addView(sign, new FrameLayout.LayoutParams(z.u(120), z.u(120), Gravity.CENTER));
             bigIcon = new Ico(c, Ico.BELT, U.BELT);
             big.addView(bigIcon, new FrameLayout.LayoutParams(z.u(100), z.u(100), Gravity.CENTER));
@@ -396,7 +398,7 @@ final class Overlays {
             up.setMarginStart(z.u(5));
             dr.addView(unit, up);
             root.addView(dr, U.wrap());
-            bar = new Widgets.Bar(c);
+            bar = new Bar(c);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, z.u(6.7f));
             bp.topMargin = z.u(9);
             root.addView(bar, bp);
@@ -447,7 +449,7 @@ final class Overlays {
         private final Sz z;
         private final TextView speed;
         private final TextView road;
-        private final Widgets.LimitSign sign;
+        private final LimitSign sign;
         private final LinearLayout cam;
         private final Ico camIcon;
         private final TextView camDist;
@@ -511,7 +513,7 @@ final class Overlays {
             road.setMaxWidth(z.u(200));
             col.addView(road, U.wrap());
             root.addView(col, U.wrap());
-            sign = new Widgets.LimitSign(c, 0.1f);
+            sign = new LimitSign(c, 0.1f);
             LinearLayout.LayoutParams sp = U.lp(z.u(72), z.u(72));
             sp.setMarginStart(z.u(16));
             root.addView(sign, sp);
@@ -565,7 +567,7 @@ final class Overlays {
 
     static final class Prompt {
         final LinearLayout root;
-        private final Widgets.Bar timer;
+        private final Bar timer;
 
         /** "Was there a camera?" or "is it still there?" after passing a camera. */
         static Prompt passed(Context c, Site s, boolean stale, Answer answer) {
@@ -635,7 +637,7 @@ final class Overlays {
             bp.topMargin = z.u(10);
             root.addView(btns, bp);
 
-            timer = new Widgets.Bar(c);
+            timer = new Bar(c);
             LinearLayout.LayoutParams tp = U.lp(z.u(301), z.u(2.7f));
             tp.topMargin = z.u(10);
             root.addView(timer, tp);
