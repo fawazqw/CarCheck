@@ -22,7 +22,10 @@ CLASS = {
     'tertiary': 4, 'tertiary_link': 4,
     'unclassified': 5, 'road': 5,
     'residential': 6, 'living_street': 6,
+    'service': 7,
 }
+# Parts of a parking lot or a house's drive: not roads a car is followed on.
+NOT_ROADS = ('parking_aisle', 'driveway', 'drive-through', 'emergency_access', 'alley')
 ONEWAY, ONEWAY_BACK, LINK, ROUNDABOUT = 1, 2, 4, 8
 
 
@@ -43,6 +46,8 @@ def load(src):
             props = feat.get('properties') or {}
             hw = props.get('highway')
             if hw not in CLASS:
+                continue
+            if hw == 'service' and (props.get('service') in NOT_ROADS or props.get('access') in ('private', 'no')):
                 continue
             coords = geom.get('coordinates') or []
             pts = []
@@ -226,6 +231,10 @@ def main():
         (lat0, lng0, over_tile, o_rows, o_cols, overview),
         (lat0, lng0, detail_tile, d_rows, d_cols, detail),
     ])
+    count = {}
+    for w in ways:
+        count[w[2]] = count.get(w[2], 0) + 1
+    print('by class:', dict(sorted(count.items())))
     print('roads: %d ways, %d names, %d detail tiles, %.1f MB' % (len(ways), len(names), len(detail), size / 1e6))
 
 

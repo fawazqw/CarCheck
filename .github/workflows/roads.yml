@@ -1,0 +1,40 @@
+name: roads
+
+# Builds the roads map of the Hail region from OpenStreetMap and keeps it in the "roads" release,
+# where build.yml takes it from. Once a month, by hand, or when its tools change.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 5 * *'
+  push:
+    paths:
+      - 'tools/roads/**'
+      - '.github/workflows/roads.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  roads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the map
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          curl -fsSL --retry 5 --retry-delay 20 --retry-all-errors --connect-timeout 30 --speed-limit 100000 --speed-time 60 --max-time 900 -o /tmp/gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf
+          osmium extract -b 39.3,25.3,44.6,29.3 /tmp/gcc.osm.pbf -o /tmp/hail.osm.pbf --overwrite
+          osmium tags-filter /tmp/hail.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,road,residential,living_street,service -o /tmp/roads.osm.pbf --overwrite
+          osmium export /tmp/roads.osm.pbf -f geojsonseq --geometry-types=linestring -u type_id -o /tmp/roads.geojsonseq --overwrite
+          python3 tools/roads/build_roads.py /tmp/roads.geojsonseq hail.bin 39.3,25.3,44.6,29.3
+          ls -la hail.bin
+      - name: Keep it in the roads release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: roads
+          name: Roads map (OpenStreetMap, ODbL)
+          body: Roads of the Hail region, from OpenStreetMap contributors (ODbL). Used by the build; not an app.
+          prerelease: true
+          make_latest: 'false'
+          files: hail.bin
