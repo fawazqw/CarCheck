@@ -301,7 +301,7 @@ sleep 2
 adb shell input swipe 40 360 40 360 1000
 sleep 6
 shot rear-over-app
-adb shell input keyevent KEYCODE_BACK
+adb shell input tap 1000 600
 sleep 3
 shot rear-back-to-app
 adb shell ps -A 2> /dev/null | grep "carunit.home"
@@ -328,7 +328,7 @@ sleep 30
 alive
 adb shell am start -n $PKG/.SetupActivity > /dev/null 2>&1
 sleep 3
-for k in 1 2 3; do adb shell input swipe 960 620 960 140 400; sleep 1; done
+for k in 1 2; do adb shell input swipe 960 620 960 140 400; sleep 1; done
 shot setup-log
 adb shell ls -l /data/data/$PKG/files/
 adb shell cat /data/data/$PKG/files/boots.txt 2> /dev/null | head -20
@@ -479,7 +479,7 @@ alive
 step "Launcher settings: the cameras section with the reopen switch"
 adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
 sleep 3
-for k in 1 2 3 4; do adb shell input swipe 960 620 960 140 400; sleep 1; done
+for k in 1 2 3 4 5 6; do adb shell input swipe 960 620 960 140 400; sleep 1; done
 shot launcher-settings-cams
 adb shell input keyevent KEYCODE_BACK
 sleep 1

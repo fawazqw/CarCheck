@@ -154,7 +154,10 @@ final class SysLog {
                 String text = seen.contains(key) ? null : e.getText(60_000);
                 e.close();
                 if (text == null) continue;
-                append(c, "\n---- " + tag + " · " + Report.stamp(at) + "\n" + LogFilter.clean(shorten(text, tag.contains("KMSG") || tag.contains("APANIC"))));
+                boolean kernel = tag.contains("KMSG") || tag.contains("APANIC");
+                String part = shorten(text, kernel);
+                // The kernel knows no places or people, and its numbers are the times.
+                append(c, "\n---- " + tag + " · " + Report.stamp(at) + "\n" + (kernel ? part : LogFilter.clean(part)));
                 if (!tag.equals("SYSTEM_BOOT")) names.append(names.length() == 0 ? "" : "، ").append(tag);
             }
         }
@@ -201,6 +204,7 @@ final class SysLog {
                 String keep = FILTER.take(line, SystemClock.elapsedRealtime());
                 if (keep == null) continue;
                 kept++;
+                if (fresh) why(c, keep);
                 synchronized (WAITING) {
                     if (WAITING.length() < 100_000) WAITING.append(keep).append('\n');
                 }
@@ -212,6 +216,19 @@ final class SysLog {
             if (writer != null) writer.interrupt();
             if (p != null) p.destroy();
         }
+    }
+
+    private static boolean whySaid;
+
+    /** The system says once, early on, why it started: "reboot", "kernel_panic", "cold"… */
+    private static void why(Context c, String line) {
+        String mark = "Canonical boot reason: ";
+        int i = whySaid ? -1 : line.indexOf(mark);
+        if (i < 0) return;
+        whySaid = true;
+        String reason = line.substring(i + mark.length()).trim();
+        Events.add(c, "سبب التشغيل من سجل النظام: " + reason);
+        Health.reason(c, reason);
     }
 
     /** Puts what came in on the disk every ten seconds, so it is there if the power goes. */

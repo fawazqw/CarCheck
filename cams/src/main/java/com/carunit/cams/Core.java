@@ -137,6 +137,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
     private long oddAt;
     private long oddLast = -1_000_000L;
     private String seenAlert = "";
+    private long seenAlertAt;
 
     private final Runnable writeTrack = new Runnable() {
         @Override
@@ -319,8 +320,13 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
                 loc.hasAccuracy() ? loc.getAccuracy() : -1, l.roadKey == null ? null : l.roadKey + " " + l.road, l.sure,
                 a == null ? null : a.site.id + "@" + a.dist);
         String now = a == null ? "" : a.site.id;
-        if (!now.isEmpty() && !now.equals(seenAlert) && l.kmh >= 50 && a.dist < a.total * 0.4) odd("بدأ متأخر: " + now + " على بعد " + a.dist, false);
-        seenAlert = now;
+        if (!now.isEmpty()) {
+            // Right after another camera's alert it is not late, only waiting for its turn.
+            boolean turn = up - seenAlertAt < 8000L;
+            if (!now.equals(seenAlert) && !turn && l.kmh >= 50 && a.dist < a.total * 0.4) odd("بدأ متأخر: " + now + " على بعد " + a.dist, false);
+            seenAlert = now;
+            seenAlertAt = up;
+        }
         if (up - lastSave > 60_000L || lastSave == 0) {
             lastSave = up;
             Prefs.setLast(app, l.lat, l.lng);

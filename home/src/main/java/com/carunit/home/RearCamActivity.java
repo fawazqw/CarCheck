@@ -95,6 +95,14 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         root.setBackgroundColor(0xFF000000);
         view = new TextureView(this);
         view.setSurfaceTextureListener(this);
+        view.setContentDescription("صورة الكاميرا الخلفية، اضغطها تقفل");
+        // The quickest way out while driving: anywhere on the picture.
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
         root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         message = U.text(this, "", 22, U.TEXT, U.W_MEDIUM);
         message.setGravity(Gravity.CENTER);
@@ -139,9 +147,10 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
                 shape();
             }
         }), lp(10));
+        // On the right: the camera bubble and the floating button live on the left.
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(U.u(150), ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        sp.leftMargin = U.u(16);
+                Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        sp.rightMargin = U.u(16);
         root.addView(side, sp);
         return root;
     }

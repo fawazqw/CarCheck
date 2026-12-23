@@ -34,6 +34,8 @@ public final class Health {
     private static final java.util.ArrayDeque<String> HISTORY = new java.util.ArrayDeque<>();
     private static final int LOOKS = 20;
     private static String lastMinutes = "";
+    /** This start's line in the list, once it is written. */
+    private static String found;
 
     private Health() {}
 
@@ -73,6 +75,7 @@ public final class Health {
             boolean clockRight = wall >= before[0];
             if (clockRight || up > 15 * 60_000L) {
                 found = line(before, clockRight ? wall - up : 0);
+                Health.found = found;
                 before = null;
                 append(c, found);
             } else {
@@ -131,8 +134,13 @@ public final class Health {
         if (before == null) return;
         int boots = boots(c);
         boolean again = boots >= 0 && before[4] >= 0 ? boots != before[4] : SystemClock.elapsedRealtime() < before[1];
-        if (again) lastMinutes = tail(c);
-        else before = null;
+        if (again) {
+            lastMinutes = tail(c);
+        } else {
+            before = null;
+            // Only the app started again: its last minutes go on.
+            for (String x : tail(c).split(" ")) if (!x.isEmpty()) HISTORY.add(x);
+        }
     }
 
     private static int freeMb(Context c) {
@@ -165,11 +173,33 @@ public final class Health {
             int m = l.indexOf("]: [");
             if (!l.startsWith("[") || m < 0 || !l.trim().endsWith("]")) continue;
             String v = l.trim().substring(m + 4, l.trim().length() - 1).trim();
-            if (v.isEmpty()) continue;
+            if (v.isEmpty() || v.equalsIgnoreCase("unknown")) continue;
             b.append(l, 1, m).append('=').append(v.length() > 120 ? v.substring(0, 120) : v).append('\n');
         }
         reasons = b.toString();
         return reasons;
+    }
+
+    /** The unit's own log said why it started (it takes a permission): put it on this start's line. */
+    public static synchronized void reason(Context c, String why) {
+        reasons = bootFacts() + "log.bootcause=" + why + "\n";
+        try {
+            File f = file(c);
+            String[] l = Report.readFile(f, 20_000).trim().split("\n");
+            String last = l[l.length - 1];
+            String[] p = last.split("\\|");
+            // The line of this start is written a moment before or after this word.
+            if (p.length != 4 || found == null || !found.startsWith(last)) return;
+            l[l.length - 1] = last + (last.endsWith("|") ? "" : "|") + why.replace('|', '/');
+            FileOutputStream out = new FileOutputStream(f, false);
+            try {
+                for (String x : l) out.write((x + "\n").getBytes(StandardCharsets.UTF_8));
+            } finally {
+                out.close();
+            }
+        } catch (Throwable ignored) {
+            // the diary has it
+        }
     }
 
     /** The one word of it that says the most, "" when the system says nothing. */
