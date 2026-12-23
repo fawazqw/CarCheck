@@ -242,8 +242,7 @@ final class DimHost implements Panel.Host {
     private void addDim() {
         Point real = new Point();
         wm.getDefaultDisplay().getRealSize(real);
-        int big = Math.max(real.x, real.y) + 200;
-        WindowManager.LayoutParams p = overlay(big, big,
+        WindowManager.LayoutParams p = overlay(real.x + 200, real.y + 200,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -357,6 +356,8 @@ final class DimHost implements Panel.Host {
         if (dimView == null) return;
         float a = cameraActive ? 0f : Store.dim(level);
         dimView.setBackgroundColor(Color.argb(Math.round(a * 255f), 0, 0, 0));
+        // By day there is nothing to darken: without the layer over the whole screen every app draws lighter.
+        dimView.setVisibility(a > 0.004f ? View.VISIBLE : View.GONE);
         DimStateProvider.set(ctx, a);
     }
 
@@ -364,6 +365,8 @@ final class DimHost implements Panel.Host {
 
     private void autoCheck(boolean force) {
         if (!Store.auto(ctx)) return;
+        // Just started, and the clock is still months back: the wrong time would light the screen up at night.
+        if (Clock.unsure(ctx, Clock.now(), Clock.bySatellites())) return;
         String now = isNightNow() ? "night" : "day";
         String last = Store.period(ctx);
         if (now.equals(last) && !(force && last.isEmpty())) return;
@@ -388,7 +391,9 @@ final class DimHost implements Panel.Host {
                 lng = tz.getRawOffset() / 3600000.0 * 15.0;
             }
         }
-        return Sun.isNight(Calendar.getInstance(), lat, lng);
+        Calendar now = Calendar.getInstance();
+        now.setTimeInMillis(Clock.now());
+        return Sun.isNight(now, lat, lng);
     }
 
     private void refreshLocation() {

@@ -44,7 +44,7 @@ final class SmoothTestView extends View implements Choreographer.FrameCallback {
     SmoothTestView(Context c) {
         super(c);
         text.setColor(Ui.TEXT2);
-        text.setTypeface(Ui.REGULAR);
+        text.setTypeface(Ui.face(Ui.W_REGULAR));
     }
 
     void start(Listener l) {

@@ -44,6 +44,15 @@ final class Site {
     String note = "";
     /** Road this site sits on (from the roads data), "" when none, null when not worked out yet. */
     String roadKey;
+    /**
+     * The ways it watches, as "id:dir,id:dir" (dir 1 as drawn, -1 against, 0 both), "" when it is on
+     * no known road, null when not worked out yet.
+     */
+    String ways;
+    /** The ways the driver said this camera does not watch (same form), "" when none. */
+    String away = "";
+    private Ways onWays;
+    private Ways notWays;
     /** Travel direction of the one-way carriageway the site sits on, -1 when the road is two-way. */
     int autoBearing = -1;
 
@@ -62,8 +71,64 @@ final class Site {
         s.manual = manual;
         s.note = note;
         s.roadKey = roadKey;
+        s.ways = ways;
+        s.away = away;
         s.autoBearing = autoBearing;
         return s;
+    }
+
+    /** Whether the roads it watches are known. */
+    boolean placed() {
+        return ways != null && !ways.isEmpty();
+    }
+
+    /** Whether it watches cars going this way (1 as drawn, -1 against) on a way of the map. */
+    boolean on(long way, int dir) {
+        if (!placed()) return false;
+        if (onWays == null || !onWays.text.equals(ways)) onWays = new Ways(ways);
+        return onWays.has(way, dir);
+    }
+
+    /** Whether the driver said it does not watch this way. */
+    boolean not(long way, int dir) {
+        if (away.isEmpty()) return false;
+        if (notWays == null || !notWays.text.equals(away)) notWays = new Ways(away);
+        return notWays.has(way, dir);
+    }
+
+    /** Its place, type or speed changed: its road has to be worked out again. */
+    void unplace() {
+        roadKey = null;
+        ways = null;
+        autoBearing = -1;
+    }
+
+    /** A list of ways "id:dir,id:dir", read once. */
+    private static final class Ways {
+        final String text;
+        private final long[] ids;
+        private final int[] dirs;
+
+        Ways(String text) {
+            this.text = text;
+            String[] p = text.split(",");
+            ids = new long[p.length];
+            dirs = new int[p.length];
+            for (int i = 0; i < p.length; i++) {
+                int c = p[i].indexOf(':');
+                try {
+                    ids[i] = Long.parseLong(c < 0 ? p[i] : p[i].substring(0, c));
+                    dirs[i] = c < 0 ? 0 : Integer.parseInt(p[i].substring(c + 1));
+                } catch (NumberFormatException e) {
+                    ids[i] = -1;
+                }
+            }
+        }
+
+        boolean has(long way, int dir) {
+            for (int i = 0; i < ids.length; i++) if (ids[i] == way && (dirs[i] == 0 || dirs[i] == dir)) return true;
+            return false;
+        }
     }
 
     /** Fixed cameras are always there; a speed site only once it is confirmed. */

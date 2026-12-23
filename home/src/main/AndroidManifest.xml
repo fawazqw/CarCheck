@@ -69,7 +69,7 @@
 
         <!-- The report: "self" only for the cameras app (same key); a finished report for the app it is sent with. -->
         <provider
-            android:name=".ReportProvider"
+            android:name="com.carunit.shared.ReportProvider"
             android:authorities="com.carunit.home.report"
             android:exported="true"
             android:grantUriPermissions="true"

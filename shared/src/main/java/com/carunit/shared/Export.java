@@ -1,4 +1,4 @@
-package com.carunit.cams;
+package com.carunit.shared;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -29,22 +29,21 @@ import java.util.Locale;
 
 /**
  * "Export the diary": one text file with both apps' parts (the launcher's and the cameras'),
- * saved in Downloads/CarUnit and offered to any app that sends files. The same file is in both
- * apps; only the package differs.
+ * saved in Downloads/CarUnit and offered to any app that sends files.
  */
-final class Export {
+public final class Export {
     private static final String FOLDER = "CarUnit";
 
     private Export() {}
 
-    static File outDir(Context c) {
+    public static File outDir(Context c) {
         File d = new File(c.getCacheDir(), "out");
         //noinspection ResultOfMethodCallIgnored
         d.mkdirs();
         return d;
     }
 
-    static void start(final Activity a) {
+    public static void start(final Activity a) {
         final Context app = a.getApplicationContext();
         Toast.makeText(a, "أجهّز التقرير…", Toast.LENGTH_SHORT).show();
         Events.add(app, "تصدير التقرير");
@@ -86,7 +85,7 @@ final class Export {
         }, "report").start();
     }
 
-    static String build(Context c) {
+    public static String build(Context c) {
         StringBuilder b = new StringBuilder(400_000);
         b.append("CarUnit report\n");
         b.append("made ").append(Report.stamp(System.currentTimeMillis())).append(" from ").append(c.getPackageName()).append('\n');

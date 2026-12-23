@@ -1,5 +1,6 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;

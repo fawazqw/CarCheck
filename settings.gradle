@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "CarCheck"
-include ':app', ':home', ':cams'
+include ':shared', ':app', ':home', ':cams'

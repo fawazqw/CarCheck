@@ -1,5 +1,6 @@
 package com.carunit.home;
 
+import com.carunit.shared.Events;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -76,8 +77,9 @@ public class HomeActivity extends Activity {
     private final Runnable camStale = new Runnable() {
         @Override
         public void run() {
-            if (camCard != null) camCard.hide();
-            if (cardShown) Events.add(HomeActivity.this, "الكرت اختفى: ما وصل من الكاميرات شي 6 ث");
+            // The cameras app says something every five seconds, position or not: silence means it is closed.
+            if (cardShown) Events.add(HomeActivity.this, "ما وصل من الكاميرات شي 12 ث");
+            if (camCard != null) camCard.closed();
             cardShown = false;
         }
     };
@@ -86,6 +88,7 @@ public class HomeActivity extends Activity {
     private int wordsThisMinute;
     private int freshThisMinute;
     private boolean cardShown;
+    private boolean cardFix;
     private boolean heardSinceStart;
     private long startedAt;
     private final BroadcastReceiver camReceiver = new BroadcastReceiver() {
@@ -102,10 +105,13 @@ public class HomeActivity extends Activity {
             }
             main.removeCallbacks(camStale);
             boolean up = camCard.update(i);
-            if (up && !cardShown) Events.add(HomeActivity.this, "الكرت ظهر");
-            if (!up && cardShown) Events.add(HomeActivity.this, "الكرت اختفى: " + (fix ? "حسب الإعداد" : "ما فيه موقع حديث"));
+            if (up != cardShown || fix != cardFix) {
+                Events.add(HomeActivity.this, !up ? "الكرت اختفى حسب الإعداد" : fix ? "الكرت ظهر" : "الكرت: يبحث عن GPS");
+            }
             cardShown = up;
-            if (up) main.postDelayed(camStale, 6000);
+            cardFix = fix;
+            main.postDelayed(camStale, 12_000);
+            Clock.satellites(i.getLongExtra("gpsTime", 0L));
         }
     };
 
@@ -139,9 +145,7 @@ public class HomeActivity extends Activity {
         @Override
         public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_TIME_TICK.equals(i.getAction())) {
-                Events.add(HomeActivity.this, "دقيقة: من الكاميرات " + wordsThisMinute + " كلمة (بموقع حديث " + freshThisMinute + ")"
-                        + " · الكرت " + (cardShown ? "ظاهر" : "مخفي") + " · مربوطة " + (camsBound ? "نعم" : "لا")
-                        + " · النت " + net(HomeActivity.this) + " · الطقس " + (weatherRow != null && weatherRow.getVisibility() == View.VISIBLE ? "ظاهر" : "مخفي"));
+                minute();
                 wordsThisMinute = 0;
                 freshThisMinute = 0;
             }
@@ -155,6 +159,21 @@ public class HomeActivity extends Activity {
             updateClock();
         }
     };
+
+    private long minuteAt;
+    private String minuteState = "";
+
+    /** One line every ten minutes, and sooner when something in it changed (the unit says each minute twice). */
+    private void minute() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        String state = (cardShown ? cardFix ? "الكرت ظاهر" : "الكرت يبحث عن GPS" : "الكرت مخفي")
+                + " · مربوطة " + (camsConnected ? "نعم" : "لا") + " · النت " + net(this)
+                + " · الطقس " + (weatherRow != null && weatherRow.getVisibility() == View.VISIBLE ? "ظاهر" : "مخفي");
+        if (state.equals(minuteState) && now - minuteAt < 600_000L) return;
+        minuteAt = now;
+        minuteState = state;
+        Events.add(this, "دقيقة: " + state + " · كلمات الكاميرات " + wordsThisMinute + " (بموقع " + freshThisMinute + ")");
+    }
 
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions =
             new MediaSessionManager.OnActiveSessionsChangedListener() {
@@ -214,12 +233,7 @@ public class HomeActivity extends Activity {
         super.onCreate(state);
         live = this;
         U.init(this);
-        String ver = "";
-        try {
-            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Throwable ignored) {
-            // no version then
-        }
+        String ver = com.carunit.shared.Crash.version(this);
         Events.add(this, "—— بدأت الواجهة " + ver + " · النت " + net(this) + " · فوق التطبيقات " + (DimHost.canDraw(this) ? "نعم" : "لا"));
         Window w = getWindow();
         w.setStatusBarColor(U.BG);
@@ -266,7 +280,8 @@ public class HomeActivity extends Activity {
             tellCams(true);
             wakeCams();
             main.removeCallbacks(homePing);
-            main.postDelayed(homePing, 5000);
+            // The unit refused the link: the cameras app is closed, so it is opened without waiting.
+            main.postDelayed(homePing, camsBound ? 5000 : 1200);
         }
         if (camDock != null) camDock.setVisibility(cams ? View.VISIBLE : View.GONE);
         if (!cams && camCard != null) camCard.hide();
@@ -329,7 +344,7 @@ public class HomeActivity extends Activity {
     private void kickCamsIfClosed() {
         long now = android.os.SystemClock.elapsedRealtime();
         if (!Store.camsKick(this) || camsConnected || !installed(CamCard.CAMS)) return;
-        if (now - resumedAt < 4_500L || now - lastCamWord < 5_000L) return;
+        if (now - resumedAt < (camsBound ? 4_500L : 1_000L) || now - lastCamWord < 5_000L) return;
         if (kicks >= 3 || (lastKick != 0 && now - lastKick < 60_000L)) return;
         lastKick = now;
         kicks++;
@@ -419,6 +434,7 @@ public class HomeActivity extends Activity {
     };
 
     private static Context boundWith;
+    private static boolean refused;
 
     private static void unbindCams() {
         Context c = boundWith;
@@ -445,7 +461,9 @@ public class HomeActivity extends Activity {
             i.setComponent(new ComponentName(CamCard.CAMS, CamCard.CAMS + ".Link"));
             camsBound = app.bindService(i, CAMS_LINK, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
             if (camsBound) boundWith = app;
-            Events.add(app, camsBound ? "ارتبطت بتطبيق الكاميرات" : "ما قدرت أرتبط بتطبيق الكاميرات");
+            // Refused while the unit keeps it closed: one line, not one for every try.
+            if (camsBound || !refused) Events.add(app, camsBound ? "ارتبطت بتطبيق الكاميرات" : "ما قدرت أرتبط بتطبيق الكاميرات (المسجل مانعه)");
+            refused = !camsBound;
         } catch (Throwable ignored) {
             camsBound = false;
         }
@@ -724,8 +742,8 @@ public class HomeActivity extends Activity {
     private void updateClock() {
         if (time == null) return;
         main.removeCallbacks(clockRecheck);
-        long ms = System.currentTimeMillis();
-        if (Clock.unsure(this, ms, timeSet)) {
+        long ms = Clock.now();
+        if (Clock.unsure(this, ms, timeSet || Clock.bySatellites())) {
             // Just started and the unit has not set its clock yet: no wrong time on screen.
             if (dial != null) dial.setBlank(true);
             time.setText("--:--");
@@ -747,11 +765,11 @@ public class HomeActivity extends Activity {
                 dial.setZone(zone);
                 dial.invalidate();
             }
-            time.setText(fTime.format(now));
-            period.setText(fPeriod.format(now));
-            weekday.setText(fWeekday.format(now));
-            greg.setText(fGreg.format(now));
-            hijri.setText(fHijri.format(now) + " هـ");
+            U.set(time, fTime.format(now));
+            U.set(period, fPeriod.format(now));
+            U.set(weekday, fWeekday.format(now));
+            U.set(greg, fGreg.format(now));
+            U.set(hijri, fHijri.format(now) + " هـ");
         } catch (Throwable t) {
             time.setText(android.text.format.DateFormat.format("h:mm", now));
         }

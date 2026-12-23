@@ -1,127 +1,31 @@
 package com.carunit.check;
 
-import android.app.Activity;
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.util.DisplayMetrics;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.carunit.shared.U;
+
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** Colours, sizes and small view factories. Sizes are in "units" relative to the real screen. */
-final class Ui {
-    static final int BG = 0xFF000000;
-    static final int SURFACE = 0xFF0D0D0F;
-    static final int SURFACE2 = 0xFF17171A;
-    static final int BORDER = 0xFF232327;
-    static final int TEXT = 0xFFEDEDED;
-    static final int TEXT2 = 0xFFB4B4B4;
-    static final int TEXT3 = 0xFF8C8C8C;
-    static final int ACCENT = 0xFFD9A24A;
-    static final int GOOD = 0xFF4CB782;
-    static final int WARN = 0xFFD9A24A;
-    static final int BAD = 0xFFE5684A;
-
-    static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
-    static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
-    static final Typeface LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
-
-    static final int W_REGULAR = 0;
-    static final int W_BOLD = 1;
-    static final int W_MEDIUM = 2;
-    static final int W_LIGHT = 3;
-
-    /** Pixels per design unit. The layout is designed for a 1280 x 480 unit canvas. */
-    static float unit = 1.5f;
-
-    private Ui() {}
-
-    static void init(Activity a) {
-        try {
-            DisplayMetrics dm = new DisplayMetrics();
-            a.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-            float w = Math.max(dm.widthPixels, dm.heightPixels);
-            float h = Math.min(dm.widthPixels, dm.heightPixels);
-            float f = Math.min(w / 1280f, h / 480f);
-            if (f < 0.7f) f = 0.7f;
-            if (f > 3f) f = 3f;
-            unit = f;
-        } catch (Throwable t) {
-            unit = a.getResources().getDisplayMetrics().density;
-        }
-    }
-
-    static int u(float v) {
-        return Math.round(v * unit);
-    }
+/** The shared look, with what only this app's pages need. */
+final class Ui extends U {
+    static final int WARN = 0xFFF5B83D;
+    static final int BAD = 0xFFFF5A4F;
 
     static int line() {
         return Math.max(1, u(1));
     }
 
-    static TextView text(Context c, CharSequence s, float size, int color, int weight) {
-        TextView t = new TextView(c);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(size));
-        t.setTextColor(color);
-        switch (weight) {
-            case W_BOLD: t.setTypeface(BOLD); break;
-            case W_MEDIUM: t.setTypeface(MEDIUM); break;
-            case W_LIGHT: t.setTypeface(LIGHT); break;
-            default: t.setTypeface(REGULAR); break;
-        }
-        return t;
-    }
-
-    static GradientDrawable box(int fill, int stroke, float radius) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        if (stroke != 0) g.setStroke(line(), stroke);
-        g.setCornerRadius(u(radius));
-        return g;
-    }
-
     static Drawable pressable(int fill, int stroke, float radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), box(fill, stroke, radius), null);
-    }
-
-    static TextView button(Context c, String label, boolean primary, View.OnClickListener l) {
-        TextView b = text(c, label, 18, primary ? 0xFF111111 : TEXT, W_BOLD);
-        b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
-        b.setPadding(u(22), 0, u(22), 0);
-        b.setMinHeight(u(50));
-        b.setMinimumHeight(u(50));
-        b.setBackground(pressable(primary ? ACCENT : SURFACE2, primary ? 0 : BORDER, 25));
-        b.setClickable(true);
-        b.setFocusable(true);
-        b.setOnClickListener(l);
-        return b;
-    }
-
-    static LinearLayout row(Context c) {
-        LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.HORIZONTAL);
-        l.setBaselineAligned(false);
-        return l;
-    }
-
-    static LinearLayout col(Context c) {
-        LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.VERTICAL);
-        return l;
+        return press(fill, stroke, radius);
     }
 
     static LinearLayout card(Context c) {
@@ -129,22 +33,6 @@ final class Ui {
         l.setBackground(box(SURFACE, BORDER, 22));
         l.setPadding(u(22), u(18), u(22), u(18));
         return l;
-    }
-
-    static LinearLayout.LayoutParams lp(int w, int h) {
-        return new LinearLayout.LayoutParams(w, h);
-    }
-
-    static LinearLayout.LayoutParams wrap() {
-        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
-
-    static LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
-
-    static LinearLayout.LayoutParams weight(float w) {
-        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w);
     }
 
     static LinearLayout.LayoutParams margins(LinearLayout.LayoutParams p, float start, float top, float end, float bottom) {
@@ -185,10 +73,6 @@ final class Ui {
         TextView t = text(c, s, 20, TEXT, W_BOLD);
         t.setPadding(0, u(14), 0, u(10));
         return t;
-    }
-
-    static String num(String fmt, Object... args) {
-        return String.format(Locale.US, fmt, args);
     }
 
     static String bytes(long b) {

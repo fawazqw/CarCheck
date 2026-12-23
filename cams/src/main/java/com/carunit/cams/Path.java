@@ -19,7 +19,17 @@ final class Path {
     /** Two ways join where they share a point; a little room for rounding (about 3 m). */
     private static final int JOIN = 30;
 
-    private final List<double[]> pts = new ArrayList<>();
+    /** A point of the line: where, how far along from the car, and the way that leads to it. */
+    private static final class Point {
+        double lat;
+        double lng;
+        double at;
+        Roads.Way way;
+        /** 1 along the way as drawn, -1 against it. */
+        int dir;
+    }
+
+    private final List<Point> pts = new ArrayList<>();
     final Set<String> keys = new HashSet<>();
     double length;
 
@@ -29,85 +39,111 @@ final class Path {
 
     /** The far end of the line. */
     double[] end() {
-        return pts.isEmpty() ? null : pts.get(pts.size() - 1);
+        return pts.isEmpty() ? null : new double[] {pts.get(pts.size() - 1).lat, pts.get(pts.size() - 1).lng};
     }
 
     /** Distance in metres from a point to the line (a large number for an empty line). */
     double distTo(double lat, double lng) {
-        if (pts.isEmpty()) return Double.MAX_VALUE;
-        if (pts.size() == 1) return Geo.dist(lat, lng, pts.get(0)[0], pts.get(0)[1]);
+        double[] f = find(lat, lng, null, Double.MAX_VALUE);
+        return f == null ? Double.MAX_VALUE : f[1];
+    }
+
+    /**
+     * How far along the line a camera is, or -1 when it is not on it. The camera's own roads (worked
+     * out when it was added) decide: the line has to run on one of them, the way it watches, where it
+     * passes the camera. A camera with no road of its own counts within 25 m of the line.
+     */
+    double along(Site s) {
+        double[] f = find(s.lat, s.lng, s, s.placed() ? 60 : 25);
+        return f == null || f[0] < 1 ? -1 : f[0];
+    }
+
+    /** The way (as "id:dir") on which the line passes a camera, or null. */
+    String wayAt(Site s) {
+        double[] f = find(s.lat, s.lng, s, s.placed() ? 60 : 25);
+        if (f == null) return null;
+        Point p = pts.get((int) f[2]);
+        return p.way == null ? null : p.way.id + ":" + p.dir;
+    }
+
+    /** The nearest place of the line to a point: metres along, metres beside, and the point it leads to. */
+    private double[] find(double lat, double lng, Site on, double within) {
+        if (pts.isEmpty()) return null;
+        double[] best = null;
         double[] seg = new double[3];
-        double best = Double.MAX_VALUE;
         for (int i = 0; i + 1 < pts.size(); i++) {
-            double[] a = pts.get(i);
-            double[] b = pts.get(i + 1);
-            Geo.toSegment(lat, lng, a[0], a[1], b[0], b[1], seg);
-            if (seg[0] < best) best = seg[0];
+            Point a = pts.get(i);
+            Point b = pts.get(i + 1);
+            if (on != null && b.way != null && (on.placed() && !on.on(b.way.id, b.dir) || on.not(b.way.id, b.dir))) continue;
+            // Too far whatever the segment's direction: skip the exact sum.
+            if (within < 1e6) {
+                double pad = within / Geo.M_PER_DEG;
+                if (lat < Math.min(a.lat, b.lat) - pad || lat > Math.max(a.lat, b.lat) + pad) continue;
+                pad *= 1.4;
+                if (lng < Math.min(a.lng, b.lng) - pad || lng > Math.max(a.lng, b.lng) + pad) continue;
+            }
+            Geo.toSegment(lat, lng, a.lat, a.lng, b.lat, b.lng, seg);
+            if (seg[0] > within) continue;
+            if (best == null || seg[0] < best[1]) {
+                if (best == null) best = new double[3];
+                best[0] = a.at + (b.at - a.at) * seg[2];
+                best[1] = seg[0];
+                best[2] = i + 1;
+            }
+        }
+        if (best == null && pts.size() == 1 && on == null) {
+            double d = Geo.dist(lat, lng, pts.get(0).lat, pts.get(0).lng);
+            if (d <= within) best = new double[] {0, d, 0};
         }
         return best;
     }
 
-    private void add(double lat, double lng) {
+    private void add(double lat, double lng, Roads.Way way, int dir) {
         if (!pts.isEmpty()) {
-            double[] p = pts.get(pts.size() - 1);
-            length += Geo.dist(p[0], p[1], lat, lng);
+            Point p = pts.get(pts.size() - 1);
+            length += Geo.dist(p.lat, p.lng, lat, lng);
         }
-        pts.add(new double[] {lat, lng});
+        Point p = new Point();
+        p.lat = lat;
+        p.lng = lng;
+        p.at = length;
+        p.way = way;
+        p.dir = dir;
+        pts.add(p);
     }
 
     private double lastBearing(double fallback) {
         if (pts.size() < 2) return fallback;
-        double[] a = pts.get(pts.size() - 2);
-        double[] b = pts.get(pts.size() - 1);
-        if (Geo.dist(a[0], a[1], b[0], b[1]) < 0.5) return fallback;
-        return Geo.bearing(a[0], a[1], b[0], b[1]);
+        Point a = pts.get(pts.size() - 2);
+        Point b = pts.get(pts.size() - 1);
+        if (Geo.dist(a.lat, a.lng, b.lat, b.lng) < 0.5) return fallback;
+        return Geo.bearing(a.lat, a.lng, b.lat, b.lng);
     }
 
-    /** Null when the car is on no known way. */
-    static Path trace(Roads roads, Roads.Way way, double lat, double lng, double heading, double maxDist) {
-        if (roads == null || way == null || way.lat.length < 2) return null;
-        // Where on its way the car is.
-        double[] seg = new double[3];
-        int k = 0;
-        double bestD = Double.MAX_VALUE;
-        double t = 0;
-        double segBearing = 0;
-        for (int i = 0; i + 1 < way.lat.length; i++) {
-            Geo.toSegment(lat, lng, way.lat[i] / 1e6, way.lng[i] / 1e6, way.lat[i + 1] / 1e6, way.lng[i + 1] / 1e6, seg);
-            if (seg[0] < bestD) {
-                bestD = seg[0];
-                k = i;
-                t = seg[2];
-                segBearing = seg[1];
-            }
-        }
+    /** The road ahead from a place on a road. */
+    static Path trace(Roads roads, Matcher.Spot from, double maxDist) {
         Path p = new Path();
-        double aLat = way.lat[k] / 1e6;
-        double aLng = way.lng[k] / 1e6;
-        double bLat = way.lat[k + 1] / 1e6;
-        double bLng = way.lng[k + 1] / 1e6;
-        p.add(aLat + (bLat - aLat) * t, aLng + (bLng - aLng) * t);
-        p.keys.add(Roads.key(way));
-        boolean fwd = Geo.diff(segBearing, heading) <= 90;
-        int step = fwd ? 1 : -1;
-        int idx = fwd ? k + 1 : k;
-        Roads.Way cw = way;
-        int hops = 0;
-        double arrive = fwd ? segBearing : (segBearing + 180) % 360;
+        Roads.Way cw = from.way;
+        int step = from.dir;
+        p.add(from.lat(), from.lng(), cw, step);
+        p.keys.add(Roads.key(cw));
         // In a roundabout: which exit is not known yet.
-        if (roundabout(way)) return p;
+        if (roundabout(cw)) return p;
+        double arrive = from.bearing();
+        int idx = from.i + step;
+        int hops = 0;
         while (p.length < maxDist) {
             while (idx >= 0 && idx < cw.lat.length && p.length < maxDist) {
-                p.add(cw.lat[idx] / 1e6, cw.lng[idx] / 1e6);
+                p.add(cw.lat[idx] / 1e6, cw.lng[idx] / 1e6, cw, step);
                 idx += step;
             }
-            if (p.length >= maxDist || ++hops > 40) break;
+            if (p.length >= maxDist || ++hops > 60) break;
             int endIdx = idx - step;
             arrive = p.lastBearing(arrive);
             Next n = next(roads, cw, cw.lat[endIdx], cw.lng[endIdx], arrive);
             if (n == null) break;
             // Over a junction to where the same road goes on.
-            if (n.jump) p.add(n.way.lat[n.index] / 1e6, n.way.lng[n.index] / 1e6);
+            if (n.jump) p.add(n.way.lat[n.index] / 1e6, n.way.lng[n.index] / 1e6, null, 0);
             cw = n.way;
             step = n.step;
             idx = n.index + step;
@@ -126,50 +162,42 @@ final class Path {
 
     /** The way that carries the road on from a point, or null where the road ends or splits off. */
     private static Next next(Roads roads, Roads.Way from, int eLat, int eLng, double arrive) {
-        double lat = eLat / 1e6;
-        double lng = eLng / 1e6;
-        List<Roads.Way> ways = new ArrayList<>();
-        roads.ways(Roads.DETAIL, lat - 0.0004, lng - 0.0004, lat + 0.0004, lng + 0.0004, ways);
         String fromKey = Roads.key(from);
         boolean named = from.name >= 0;
+        boolean link = (from.flags & Roads.LINK) != 0;
+        List<Roads.Node> meet = roads.at(eLat, eLng);
+        // Into a roundabout: the road ahead ends here (any exit can be taken).
+        for (Roads.Node n : meet) if (n.way != from && roundabout(n.way)) return null;
         Next best = null;
         double bestScore = Double.MAX_VALUE;
-        // Into a roundabout: the road ahead ends here (any exit can be taken).
-        for (Roads.Way w : ways) {
-            if (w == from || !roundabout(w)) continue;
-            for (int i = 0; i < w.lat.length; i++) {
-                if (Math.abs(w.lat[i] - eLat) <= JOIN && Math.abs(w.lng[i] - eLng) <= JOIN) return null;
-            }
-        }
-        for (Roads.Way w : ways) {
+        for (Roads.Node n : meet) {
+            Roads.Way w = n.way;
             if (w == from) continue;
-            if (eLat < w.minLat - JOIN || eLat > w.maxLat + JOIN || eLng < w.minLng - JOIN || eLng > w.maxLng + JOIN) continue;
-            for (int i = 0; i < w.lat.length; i++) {
-                if (Math.abs(w.lat[i] - eLat) > JOIN || Math.abs(w.lng[i] - eLng) > JOIN) continue;
-                for (int dir = -1; dir <= 1; dir += 2) {
-                    int j = i + dir;
-                    if (j < 0 || j >= w.lat.length) continue;
-                    if ((w.flags & Roads.ONEWAY) != 0 && dir < 0) continue;
-                    if ((w.flags & Roads.ONEWAY_BACK) != 0 && dir > 0) continue;
-                    double b = Geo.bearing(w.lat[i] / 1e6, w.lng[i] / 1e6, w.lat[j] / 1e6, w.lng[j] / 1e6);
-                    double turn = Geo.diff(b, arrive);
-                    if (turn > 100) continue;
-                    boolean sameWay = w.id == from.id;
-                    boolean sameName = named && Roads.key(w).equals(fromKey);
-                    // A crossing or branching road is not the road going on (a slip road merges wider).
-                    if (!sameWay && !sameName && turn > ((from.flags & Roads.LINK) != 0 ? 70 : 45)) continue;
-                    double score = turn - (sameWay ? 100 : 0) - (sameName ? 60 : 0) + ((w.flags & Roads.LINK) != 0 && (from.flags & Roads.LINK) == 0 ? 30 : 0);
-                    if (score < bestScore) {
-                        bestScore = score;
-                        if (best == null) best = new Next();
-                        best.way = w;
-                        best.index = i;
-                        best.step = dir;
-                    }
+            for (int dir = -1; dir <= 1; dir += 2) {
+                int j = n.index + dir;
+                if (j < 0 || j >= w.lat.length) continue;
+                if (dir > 0 ? !w.forward() : !w.backward()) continue;
+                double b = Geo.bearing(w.lat[n.index] / 1e6, w.lng[n.index] / 1e6, w.lat[j] / 1e6, w.lng[j] / 1e6);
+                double turn = Geo.diff(b, arrive);
+                if (turn > 100) continue;
+                boolean sameWay = w.id == from.id;
+                boolean sameName = named && w.name == from.name;
+                // A crossing or branching road is not the road going on (a slip road merges wider).
+                if (!sameWay && !sameName && turn > (link ? 70 : 45)) continue;
+                double score = turn - (sameWay ? 100 : 0) - (sameName ? 60 : 0)
+                        + ((w.flags & Roads.LINK) != 0 && !link ? 30 : 0)
+                        // Between two that go on straight, the one of the same standing.
+                        + 6 * Math.min(3, Math.abs(w.cls - from.cls));
+                if (score < bestScore) {
+                    bestScore = score;
+                    if (best == null) best = new Next();
+                    best.way = w;
+                    best.index = n.index;
+                    best.step = dir;
                 }
             }
         }
-        if (best == null && named) best = sameName(roads, from, lat, lng, arrive, fromKey);
+        if (best == null && named) best = sameName(roads, from, eLat / 1e6, eLng / 1e6, arrive, fromKey);
         return best;
     }
 
@@ -203,8 +231,7 @@ final class Path {
                 for (int dir = -1; dir <= 1; dir += 2) {
                     int j = i + dir;
                     if (j < 0 || j >= w.lat.length) continue;
-                    if ((w.flags & Roads.ONEWAY) != 0 && dir < 0) continue;
-                    if ((w.flags & Roads.ONEWAY_BACK) != 0 && dir > 0) continue;
+                    if (dir > 0 ? !w.forward() : !w.backward()) continue;
                     double b = Geo.bearing(vLat, vLng, w.lat[j] / 1e6, w.lng[j] / 1e6);
                     if (Geo.diff(b, arrive) > 60) continue;
                     bestD = d;

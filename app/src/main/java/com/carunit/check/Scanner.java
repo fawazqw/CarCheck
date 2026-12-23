@@ -25,9 +25,13 @@ import android.os.SystemClock;
 import android.os.storage.StorageManager;
 import android.provider.Settings;
 
+import com.carunit.shared.Health;
+
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileReader;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -114,6 +118,7 @@ final class Scanner {
 
         p.update("الحرارة والمعالج", 15);
         try { thermal(r); } catch (Throwable t) { r.notes.add("thermal: " + t); }
+        try { reboots(c, r); } catch (Throwable t) { r.notes.add("reboots: " + t); }
         try { cpu(r); } catch (Throwable t) { r.notes.add("cpu: " + t); }
 
         p.update("الإعدادات", 25);
@@ -153,33 +158,32 @@ final class Scanner {
     }
 
     private static void thermal(Model.ScanResult r) {
-        int misses = 0;
-        for (int i = 0; i < 64 && misses < 6; i++) {
-            File d = new File("/sys/class/thermal/thermal_zone" + i);
-            if (!d.exists()) {
-                misses++;
-                continue;
-            }
-            misses = 0;
-            String type = firstLine(new File(d, "type"));
-            String raw = firstLine(new File(d, "temp"));
-            if (raw == null) continue;
-            String name = type == null ? "zone" + i : type.trim();
-            String low = name.toLowerCase(Locale.US);
-            if (low.contains("battery") || low.contains("charger") || low.contains("usb") || low.contains("bms")) continue;
-            double t;
+        r.maxTemp = Health.hottest(r.temps);
+    }
+
+    /** Times the whole unit went off by itself, as the cameras app wrote them down. */
+    private static void reboots(Context c, Model.ScanResult r) {
+        r.rebootsKnown = false;
+        InputStream in = null;
+        try {
+            in = c.getContentResolver().openInputStream(Uri.parse("content://com.carunit.cams.report/reboots"));
+            if (in == null) return;
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            r.reboots.addAll(Health.parse(b.toString("UTF-8")));
+            Collections.reverse(r.reboots);
+            r.rebootsKnown = true;
+            long week = System.currentTimeMillis() - 7 * DAY;
+            for (Health.Reboot x : r.reboots) if (x.driving() && x.at > week) r.rebootsDriving++;
+        } catch (Throwable t) {
+            r.notes.add("reboots: " + t);
+        } finally {
             try {
-                t = Double.parseDouble(raw.trim());
-            } catch (NumberFormatException e) {
-                continue;
-            }
-            if (t > 1000) t = t / 1000.0;
-            else if (t > 200) t = t / 10.0;
-            if (t < 5 || t > 150) continue;
-            r.temps.add(name + ": " + Ui.num("%.0f°", t));
-            if (Float.isNaN(r.maxTemp) || t > r.maxTemp) {
-                r.maxTemp = (float) t;
-                r.maxTempZone = name;
+                if (in != null) in.close();
+            } catch (Throwable ignored) {
+                // read already
             }
         }
     }
@@ -602,6 +606,12 @@ final class Scanner {
     // ---------------------------------------------------------------- analysis
 
     private static void recommend(Context c, Model.ScanResult r) {
+        if (r.rebootsDriving > 0) {
+            r.recs.add(new Model.Rec("المسجل يطفي ويشتغل من نفسه وأنت تسوق (" + r.rebootsDriving + " آخر أسبوع)",
+                    "هذا مو من تطبيق: الجهاز كله ينقطع. غالباً من الكهرب (سلك البطارية الأصفر أو الأرضي الأسود أو علبة الكان باص مو ثابتة) أو من الحرارة. "
+                            + "شيّك التوصيلات، وإذا استمر كلّم البائع. التفاصيل في صفحة «الانطفاء».",
+                    Model.BAD, 100, null, null, Model.GO_REBOOTS));
+        }
         long now = System.currentTimeMillis();
         Intent usageSettings = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
 
@@ -683,6 +693,7 @@ final class Scanner {
             else if (r.maxTemp >= 70) s -= 10;
         }
         if (r.throttled) s -= 8;
+        s -= Math.min(30, r.rebootsDriving * 10);
         if (r.uptimeMs > 7 * DAY) s -= 10;
         else if (r.uptimeMs > 3 * DAY) s -= 5;
         for (Model.Check ch : r.checks) {

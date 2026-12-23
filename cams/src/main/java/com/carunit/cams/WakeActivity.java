@@ -1,5 +1,6 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
 import android.app.Activity;
 import android.os.Bundle;
 

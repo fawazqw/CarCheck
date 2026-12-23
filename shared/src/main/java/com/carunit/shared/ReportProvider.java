@@ -1,4 +1,4 @@
-package com.carunit.home;
+package com.carunit.shared;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * Hands out the report. "self" is this app's part, for our other app only (signature
  * permission); "out/<name>" is a finished report, for the app it is shared with (a one-off
- * grant on that file). The same file is in both apps; only the package differs.
+ * grant on that file); "reboots" is the list of times the unit went off by itself, for our apps.
  */
 public class ReportProvider extends ContentProvider {
 
@@ -50,6 +50,8 @@ public class ReportProvider extends ContentProvider {
             } catch (Throwable t) {
                 throw new FileNotFoundException("couldn't write: " + t);
             }
+        } else if (seg.size() == 1 && "reboots".equals(seg.get(0))) {
+            f = Health.file(c);
         } else if (seg.size() == 2 && "out".equals(seg.get(0)) && goodName(seg.get(1))) {
             f = new File(Export.outDir(c), seg.get(1));
         } else {

@@ -378,7 +378,7 @@ public class SettingsActivity extends Activity implements SiteStore.Listener {
             }
         }), U.m(U.wrap(), 8, 0, 0, 0));
         c.addView(snd, rowLp());
-        TextView hint = U.text(this, "تقدر تسحب الفقاعة واللوحة لأي مكان في الشاشة، وضغطة على الفقاعة تكتم صوت الموقع اللي قدامك.", 13, U.TEXT3, U.W_REGULAR);
+        TextView hint = U.text(this, "تقدر تسحب الفقاعة واللوحة لأي مكان في الشاشة. ضغطة على الفقاعة تسكّت التنبيه الحالي، وضغطة طويلة عليها تعني «هالكاميرا مو على طريقي»: ما تنبهك منها مرة ثانية على نفس الطريق.", 13, U.TEXT3, U.W_REGULAR);
         hint.setSingleLine(false);
         c.addView(hint, U.m(U.matchWrap(), 2, 6, 2, 0));
         lastAlert = U.text(this, "", 13.5f, U.TEXT2, U.W_REGULAR);

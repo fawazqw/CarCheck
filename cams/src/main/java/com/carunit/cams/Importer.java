@@ -253,6 +253,7 @@ final class Importer {
             boolean moved = Math.abs(old.lat - s.lat) > 1e-7 || Math.abs(old.lng - s.lng) > 1e-7;
             old.lat = s.lat;
             old.lng = s.lng;
+            boolean other = old.type != s.type || old.road != s.road;
             if (old.type != s.type) old.status = Site.POTENTIAL;
             old.type = s.type;
             old.road = s.road;
@@ -261,10 +262,7 @@ final class Importer {
             old.bearing = s.bearing;
             if (!s.note.isEmpty()) old.note = s.note;
             old.manual = false;
-            if (moved || turned) {
-                old.roadKey = null;
-                old.autoBearing = -1;
-            }
+            if (moved || turned || other) old.unplace();
             sum.updated++;
         }
         for (Map.Entry<String, Long> e : p.confirms.entrySet()) {

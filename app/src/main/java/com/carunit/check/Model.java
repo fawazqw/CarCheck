@@ -15,6 +15,7 @@ final class Model {
     /** Internal actions that switch tabs instead of opening another app. */
     static final int GO_NONE = -1;
     static final int GO_APPS = 1;
+    static final int GO_REBOOTS = 2;
 
     private Model() {}
 
@@ -109,7 +110,6 @@ final class Model {
         long uptimeMs;
 
         float maxTemp = Float.NaN;
-        String maxTempZone = "";
         final List<String> temps = new ArrayList<>();
 
         int cores;
@@ -135,5 +135,11 @@ final class Model {
         int bgCount;
         int unusedCount;
         int settingsIssues;
+
+        /** Times the unit went off by itself, newest first; whether the list could be read. */
+        final List<com.carunit.shared.Health.Reboot> reboots = new ArrayList<>();
+        boolean rebootsKnown;
+        /** Of those, while driving in the last seven days. */
+        int rebootsDriving;
     }
 }

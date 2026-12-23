@@ -567,7 +567,25 @@ final class Overlays {
         final LinearLayout root;
         private final Widgets.Bar timer;
 
-        Prompt(Context c, Site s, boolean stale, final Answer answer) {
+        /** "Was there a camera?" or "is it still there?" after passing a camera. */
+        static Prompt passed(Context c, Site s, boolean stale, Answer answer) {
+            String days = "";
+            if (stale && s.confirmedAt > 0) {
+                long d = Math.max(1, (System.currentTimeMillis() - s.confirmedAt) / Engine.DAY);
+                days = " · مؤكد قبل " + d + (d >= 3 && d <= 10 ? " أيام" : " يوم");
+            }
+            return new Prompt(c, "مريت موقع " + s.id + (stale ? days : " · سرعة · محتمل"),
+                    stale ? "لازالت الكاميرا موجودة؟" : "كان فيه كاميرا؟",
+                    stale ? "موجودة" : "فيه كاميرا", stale ? "شالوها" : "ما فيه", stale, answer);
+        }
+
+        /** Held on the bubble: this camera is not on the road the car is on. */
+        static Prompt notMine(Context c, Site s, String road, Answer answer) {
+            return new Prompt(c, s.typeName() + " " + s.id + (road == null || road.isEmpty() ? "" : " · أنت على " + road),
+                    "هالكاميرا مو على طريقك؟", "مو على طريقي", "رجوع", true, answer);
+        }
+
+        private Prompt(Context c, String about, String question, String yesText, String noText, boolean strong, final Answer answer) {
             Sz z = new Sz(1f);
             root = U.col(c);
             root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -576,25 +594,20 @@ final class Overlays {
 
             LinearLayout top = U.row(c);
             top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(new Ico(c, Ico.CAM, stale ? U.ACCENT : 0xFF9A9A9A), U.lp(z.u(19), z.u(19)));
-            String days = "";
-            if (stale && s.confirmedAt > 0) {
-                long d = Math.max(1, (System.currentTimeMillis() - s.confirmedAt) / Engine.DAY);
-                days = " · مؤكد قبل " + d + (d >= 3 && d <= 10 ? " أيام" : " يوم");
-            }
-            TextView where = z.text(c, "مريت موقع " + s.id + (stale ? days : " · سرعة · محتمل"), 13, U.TEXT3, U.W_REGULAR);
+            top.addView(new Ico(c, Ico.CAM, strong ? U.ACCENT : 0xFF9A9A9A), U.lp(z.u(19), z.u(19)));
+            TextView where = z.text(c, about, 13, U.TEXT3, U.W_REGULAR);
             LinearLayout.LayoutParams wp = U.wrap();
             wp.setMarginStart(z.u(8));
             top.addView(where, wp);
             root.addView(top, U.wrap());
 
-            TextView q = z.text(c, stale ? "لازالت الكاميرا موجودة؟" : "كان فيه كاميرا؟", 20, U.TEXT, U.W_MEDIUM);
+            TextView q = z.text(c, question, 20, U.TEXT, U.W_MEDIUM);
             LinearLayout.LayoutParams qp = U.wrap();
             qp.topMargin = z.u(9);
             root.addView(q, qp);
 
             LinearLayout btns = U.row(c);
-            TextView yes = z.text(c, stale ? "موجودة" : "فيه كاميرا", 15, 0xFF0A0A0A, U.W_BOLD);
+            TextView yes = z.text(c, yesText, 15, 0xFF0A0A0A, U.W_BOLD);
             yes.setGravity(Gravity.CENTER);
             yes.setBackground(U.press(U.ACCENT, 0, 13));
             yes.setClickable(true);
@@ -604,7 +617,7 @@ final class Overlays {
                     answer.on(true);
                 }
             });
-            TextView no = z.text(c, stale ? "شالوها" : "ما فيه", 15, U.TEXT, U.W_REGULAR);
+            TextView no = z.text(c, noText, 15, U.TEXT, U.W_REGULAR);
             no.setGravity(Gravity.CENTER);
             no.setBackground(U.press(0xFF141414, 0xFF2A2A2A, 13));
             no.setClickable(true);

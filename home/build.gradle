@@ -11,8 +11,8 @@ android {
         minSdk 26
         // The unit runs Android 10.
         targetSdk 29
-        versionCode 13
-        versionName '1.5.7'
+        versionCode 14
+        versionName '2.0.0'
     }
 
     signingConfigs {
@@ -41,4 +41,8 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    implementation project(':shared')
 }

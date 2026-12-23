@@ -197,9 +197,11 @@ final class SiteDialog {
                 s.lat = ll[0];
                 s.lng = ll[1];
                 if (moved) {
-                    s.roadKey = null;
-                    s.autoBearing = -1;
+                    s.unplace();
+                    s.away = "";
                 }
+                int oldType = s.type;
+                int oldRoad = s.road;
                 s.type = type[0];
                 int newStatus = s.type == Site.SPEED ? status[0] : Site.CONFIRMED;
                 if (newStatus == Site.CONFIRMED && s.status != Site.CONFIRMED) s.confirmedAt = System.currentTimeMillis();
@@ -212,7 +214,7 @@ final class SiteDialog {
                 if (dir[0] == Prefs.DIR_BOTH || baseDir < 0) s.bearing = dir[0] == Prefs.DIR_BOTH ? Site.BOTH : -1;
                 else if (dir[0] == Prefs.DIR_OPPOSITE) s.bearing = (baseDir + 180) % 360;
                 else s.bearing = baseDir;
-                if (s.bearing != oldBearing) s.roadKey = null;
+                if (s.bearing != oldBearing || s.type != oldType || s.road != oldRoad) s.unplace();
                 if (s.type == Site.BELT || s.type == Site.LIMIT) s.detect = 0;
                 store.rename(existing == null ? null : existing.id, s);
                 d.dismiss();
@@ -301,8 +303,9 @@ final class SiteDialog {
         Roads r = Core.get(a).roads();
         if (r == null) return -1;
         try {
-            Roads.Match m = r.match(lat, lng, 0, false, 40, -1);
-            if (m == null) return -1;
+            java.util.List<Roads.Match> near = r.candidates(lat, lng, 40);
+            if (near.isEmpty()) return -1;
+            Roads.Match m = near.get(0);
             int t = Roads.travel(m);
             return t >= 0 ? t : (int) Math.round(m.bearing + 360) % 360;
         } catch (RuntimeException e) {

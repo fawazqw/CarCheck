@@ -1,5 +1,6 @@
 package com.carunit.cams;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -105,6 +106,9 @@ final class Engine {
         Alert alert;
         Site next;
         int nextDist = -1;
+        /** How sure it is of the road under the car (0..1), and whether the car is on a road of the map. */
+        float sure = 1f;
+        boolean onMap = true;
     }
 
     private boolean haveLast;
@@ -118,22 +122,32 @@ final class Engine {
     private double headLng;
     private boolean haveHead;
 
-    private long wayId = -1;
+    private final Matcher matcher = new Matcher();
     private String roadKey;
     private String roadName = "";
     private long roadTime;
-    private Roads.Way roadWay;
-    private double roadLat;
-    private double roadLng;
+    /** The road the limit is read for: a named road goes on through a piece the map has no name for. */
+    private String limitKey;
+    private int limitCls;
+    private long limitKeyAt;
 
-    private Path path;
-    private long pathAt;
-    private double pathLat;
-    private double pathLng;
-    private long pathWay = -2;
+    /** A road traced ahead of one guess of where the car is. */
+    private static final class Traced {
+        Path path;
+        double p;
+        long id;
+        double lat;
+        double lng;
+        long at;
+    }
+
+    private List<Traced> traced = new ArrayList<>();
+    private static final int TRACE = 2600;
 
     private Site cur;
     private double curMin;
+    /** Metres to it along the road at the last reading (-1 when it was not on the road ahead). */
+    private double curAlong = -1;
     private float curMinKmh;
     private int curMissing;
     private boolean curHalf;
@@ -142,8 +156,8 @@ final class Engine {
     private long lastUrgent;
 
     /** The camera just passed: no new alert for it while it is still close behind. */
-    private String passedId;
-    private long passedAt;
+    private Site passedSite;
+    private long passedAt = -1_000_000L;
 
     /** The alert that just ended without the camera being passed (to resume it quietly). */
     private String endedId;
@@ -165,12 +179,38 @@ final class Engine {
     private Site next;
     private int nextDist = -1;
 
+    /**
+     * "Not on my road": ends the alert, and gives the camera's id and the ways it was thought to
+     * watch from here (as "id:dir,…", "" when unknown); null when nothing is alerting.
+     */
+    String[] notMine(long now) {
+        if (cur == null) return null;
+        StringBuilder b = new StringBuilder();
+        for (Traced t : traced) {
+            String w = t.path.wayAt(cur);
+            if (w == null || (',' + b.toString() + ',').contains(',' + w + ',')) continue;
+            if (b.length() > 0) b.append(',');
+            b.append(w);
+        }
+        String[] r = {cur.id, b.toString()};
+        passedSite = cur;
+        passedAt = now;
+        cur = null;
+        return r;
+    }
+
+    /** For the checks off the device. */
+    Matcher matcher() {
+        return matcher;
+    }
+
     void muteCurrent() {
         curMuted = true;
     }
 
-    Live step(double lat, double lng, float speedMs, boolean hasSpeed, float bearing, boolean hasBearing,
-              long now, Sites sites, Roads roads, Config cfg, Out out) {
+    /** Works on one reading: accuracy in metres (0 when not known), now by a clock that never jumps, wall by the unit's clock. */
+    Live step(double lat, double lng, float speedMs, boolean hasSpeed, float bearing, boolean hasBearing, float accuracy,
+              long now, long wall, Sites sites, Roads roads, Config cfg, Out out) {
         lastOut = out;
         double moved = haveLast ? Geo.dist(lastLat, lastLng, lat, lng) : 0;
         double dt = haveLast ? Math.max(0.001, (now - lastTime) / 1000.0) : 0;
@@ -202,34 +242,15 @@ final class Engine {
 
         // The road under the car.
         if (roads != null) {
-            boolean keep = spd <= 3f && roadWay != null && Geo.dist(roadLat, roadLng, lat, lng) < 20;
-            if (keep) {
-                roadTime = now;
-            } else {
-                Roads.Match m = null;
-                try {
-                    m = roads.match(lat, lng, heading, headingOk && spd > 3f, 30, wayId);
-                } catch (RuntimeException ignored) {
-                    m = null;
-                }
-                if (m != null) {
-                    wayId = m.way.id;
-                    roadKey = m.key;
-                    roadName = roads.name(m.way.name);
-                    roadTime = now;
-                    roadWay = m.way;
-                    roadLat = lat;
-                    roadLng = lng;
-                } else if (now - roadTime > 8000) {
-                    wayId = -1;
-                    roadKey = null;
-                    roadName = "";
-                    roadWay = null;
-                }
+            try {
+                matcher.step(roads, lat, lng, kmh, heading, headingOk, accuracy > 0 ? accuracy : 5, now);
+            } catch (RuntimeException e) {
+                matcher.reset();
             }
+            follow(roads, matcher.best(), now);
         }
 
-        int limit = roadLimit(lat, lng, headingOk && kmh >= 8, sites, cfg);
+        int limit = roadLimit(lat, lng, headingOk && kmh >= 8, now, sites, cfg);
         boolean over = limit > 0 && kmh >= limit + 1;
         boolean overDetect = limit > 0 && kmh >= Site.detectFor(limit);
 
@@ -238,8 +259,10 @@ final class Engine {
         Site best = null;
         double bestD = Double.MAX_VALUE;
         int bestTotal = 0;
-        Path road = null;
-        boolean focus = cfg.roadFocus && roads != null && roadWay != null && headingOk;
+        double curNow = -1;
+        boolean focus = cfg.roadFocus && roads != null;
+        if (focus && headingOk) trace(roads, lat, lng, now);
+        else traced.clear();
         if (maxDist > 0 && headingOk) {
             for (Site s : sites.near(lat, lng, maxDist + 30)) {
                 if (!usable(s, cfg)) continue;
@@ -248,26 +271,36 @@ final class Engine {
                 int total = isCur ? curTotal : alertDist(s, limit, cfg);
                 if (d > total + (isCur ? 30 : 0)) continue;
                 int wb = s.watchBearing();
-                if (wb >= 0 && Geo.diff(heading, wb) > 60) continue;
-                if (passedId != null && passedId.equals(s.id) && now - passedAt < 60_000L) continue;
-                if (!ahead(s, d, lat, lng)) {
-                    // Off the straight line ahead: on a winding road it can still be on the car's road.
-                    if (!focus) continue;
-                    if (d >= 40 && Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading) > 100) continue;
-                }
+                if (wb >= 0 && Geo.diff(heading, wb) > 75) continue;
+                if (justPassed(s, now)) continue;
+                double to;
                 if (focus) {
-                    if (road == null) road = path(roads, lat, lng, maxDist + 100, now);
-                    if (road != null && !onRoad(road, s, d, kmh)) {
-                        if (d >= 100 && ahead(s, d, lat, lng)) {
-                            note("skip " + s.id, now, "تجاهلت " + Site.typeName(s.type) + " " + s.id + " على بعد " + Math.round(d)
-                                    + " م: مو على طريقك (" + (roadName.isEmpty() ? "—" : roadName) + ")");
+                    double[] on = onRoad(s);
+                    if (s.placed() || !traced.isEmpty()) {
+                        // Sure enough that it is on the car's road to start, and to go on once started.
+                        if (on[0] < (isCur ? 0.2 : 0.45)) {
+                            if (!isCur && d >= 100 && ahead(s, d, lat, lng)) {
+                                note("skip " + s.id, now, "تجاهلت " + Site.typeName(s.type) + " " + s.id + " على بعد " + Math.round(d)
+                                        + " م: مو على طريقك (" + where() + (on[0] > 0 ? " · احتمال " + Math.round(on[0] * 100) + "%" : "") + ")");
+                            }
+                            continue;
                         }
-                        continue;
+                        to = on[1];
+                        if (to > total + (isCur ? 60 : 0)) continue;
+                        // Just after two roads part it takes a few seconds to know which one it is.
+                        if (!isCur && on[0] < 0.85 && to > total * 0.5 && wait(s.id, now)) continue;
+                    } else {
+                        // Neither the car nor the camera is on a road of the map: straight ahead then.
+                        if (!ahead(s, d, lat, lng)) continue;
+                        to = d;
                     }
-                    if (road == null && !ahead(s, d, lat, lng)) continue;
+                } else {
+                    if (!ahead(s, d, lat, lng)) continue;
+                    to = d;
                 }
-                if (d < bestD) {
-                    bestD = d;
+                if (isCur) curNow = to;
+                if (to < bestD) {
+                    bestD = to;
                     best = s;
                     bestTotal = total;
                 }
@@ -276,10 +309,14 @@ final class Engine {
 
         if (cur != null) {
             double d = Geo.dist(lat, lng, cur.lat, cur.lng);
-            boolean still = best != null && best.id.equals(cur.id);
-            if (d < curMin) curMin = d;
-            boolean passed = (curMin < 200 && d > curMin + 30) || (!still && curMin < 60);
-            if (d <= curMin) curMinKmh = kmh;
+            // The camera being approached stays the one shown until it is passed.
+            boolean still = curNow >= 0;
+            if (d < curMin) {
+                curMin = d;
+                curMinKmh = kmh;
+            }
+            boolean passed = (curMin < 200 && d > curMin + 30) || (!still && (curMin < 60 || curAlong >= 0 && curAlong < Math.max(40, spd * 2)));
+            curAlong = still ? curNow : Math.max(0, curAlong - moved);
             if (still && !passed) {
                 curMissing = 0;
             } else {
@@ -288,23 +325,23 @@ final class Engine {
                     Site done = cur;
                     cur = null;
                     if (passed) {
-                        passedId = done.id;
+                        passedSite = done;
                         passedAt = now;
                         out.info("تعديت " + Site.typeName(done.type) + " " + done.id + ": أقرب مسافة " + Math.round(curMin)
                                 + " م وسرعتك عندها " + Math.round(curMinKmh));
                     } else {
                         out.info("انتهى تنبيه " + done.id + " قبل ما تتعداها: آخر مسافة " + Math.round(d) + " م · سرعتك "
-                                + Math.round(kmh) + (headingOk ? " · طلعت من طريقها" : " · ما فيه اتجاه"));
+                                + Math.round(kmh) + (headingOk ? " · طلعت من طريقها (" + where() + ")" : " · ما فيه اتجاه"));
                         endedId = done.id;
                         endedAt = now;
                         endedHalf = curHalf;
                         endedMuted = curMuted;
                     }
                     if (passed && done.type == Site.SPEED) {
-                        boolean stale = stale(done, now, cfg);
+                        boolean stale = stale(done, wall, cfg);
                         if (done.potential() || stale) out.passed(done, stale);
                     }
-                    if (best != null && best.id.equals(done.id)) best = null;
+                    if (best != null && (best.id.equals(done.id) || justPassed(best, now))) best = null;
                 }
             }
         }
@@ -313,7 +350,8 @@ final class Engine {
             // quietly instead of starting over with its first sound.
             boolean resumed = best.id.equals(endedId) && now - endedAt < 120_000L;
             cur = best;
-            curMin = bestD;
+            curMin = Geo.dist(lat, lng, best.lat, best.lng);
+            curAlong = bestD;
             curMinKmh = kmh;
             curMissing = 0;
             curTotal = bestTotal;
@@ -324,8 +362,7 @@ final class Engine {
             out.info((resumed ? "رجع تنبيه " : "تنبيه: ") + Site.typeName(cur.type) + " " + cur.id + " على بعد " + Math.round(bestD)
                     + " م · سرعتك " + Math.round(kmh) + " · الرصد " + cur.detectSpeed() + " · يبدأ من " + curTotal + " م"
                     + (cfg.distBySpeed ? " (سرعة الطريق " + (cur.road > 0 ? cur.road : limit) + ")" : "")
-                    + " · طريقك " + (roadName.isEmpty() ? "—" : roadName)
-                    + (focus ? (road != null ? " · على طريقك" : " · بدون تتبع الطريق") : "")
+                    + " · طريقك " + where()
                     + (cur.potential() ? " · محتمل" : "") + (curMuted ? " · مكتوم" : ""));
             if (loud(cur, cfg) && !resumed) out.sound(SOUND_START, cur.type);
         }
@@ -334,7 +371,8 @@ final class Engine {
 
         Alert a = null;
         if (cur != null) {
-            double d = Geo.dist(lat, lng, cur.lat, cur.lng);
+            // Along the road, as the car will drive it.
+            double d = curAlong;
             a = new Alert();
             a.site = cur.copy();
             a.dist = (int) Math.round(d);
@@ -343,7 +381,7 @@ final class Engine {
             a.detect = cur.detectSpeed();
             a.level = level(cur.type, kmh, a.road, a.detect);
             a.maybe = cur.potential();
-            a.stale = stale(cur, now, cfg);
+            a.stale = stale(cur, wall, cfg);
             a.muted = curMuted;
             boolean loud = loud(cur, cfg);
             if (!curHalf && d <= a.total * 0.4) {
@@ -370,29 +408,16 @@ final class Engine {
         // The next camera further ahead, for the home screen card.
         if (now >= nextAt) {
             nextAt = now + 3000;
-            next = null;
-            nextDist = -1;
-            if (headingOk) {
-                double nb = 8000;
-                for (Site s : sites.near(lat, lng, 8000)) {
-                    if (!usable(s, cfg)) continue;
-                    double d = Geo.dist(lat, lng, s.lat, s.lng);
-                    if (d >= nb) continue;
-                    double ang = Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading);
-                    boolean same = roadKey != null && roadKey.equals(s.roadKey);
-                    if (ang > (same ? 75 : 35)) continue;
-                    int wb = s.watchBearing();
-                    if (wb >= 0 && Geo.diff(heading, wb) > 60) continue;
-                    nb = d;
-                    next = s;
-                }
-                if (next != null) nextDist = (int) Math.round(nb);
-            }
+            findNext(lat, lng, headingOk, focus ? roads : null, now, sites, cfg);
+        } else if (next != null && moved > 0) {
+            nextDist = (int) Math.max(0, nextDist - Math.round(moved));
         }
 
         Live l = new Live();
         l.hasFix = true;
         l.time = now;
+        l.sure = focus ? sure() : 1f;
+        l.onMap = roads == null || matcher.best() != null;
         l.lat = lat;
         l.lng = lng;
         l.kmh = kmh;
@@ -409,32 +434,147 @@ final class Engine {
         return l;
     }
 
-    /** The road traced ahead of the car, kept for two seconds or 60 metres on the same way. */
-    private Path path(Roads roads, double lat, double lng, double maxDist, long now) {
-        if (path != null && pathWay == roadWay.id && now - pathAt < 2000 && Geo.dist(pathLat, pathLng, lat, lng) < 60) return path;
-        try {
-            path = Path.trace(roads, roadWay, lat, lng, heading, maxDist);
-        } catch (RuntimeException e) {
-            path = null;
+    private String where() {
+        if (roadName != null && !roadName.isEmpty()) return roadName;
+        return matcher.best() == null ? "خارج طرق الخريطة" : "طريق بدون اسم";
+    }
+
+    /** The camera whose road is not certain yet, and since when. */
+    private String waitId;
+    private long waitSince;
+    private long waitLast;
+
+    private boolean wait(String id, long now) {
+        if (!id.equals(waitId) || now - waitLast > 3000) {
+            waitId = id;
+            waitSince = now;
         }
-        pathAt = now;
-        pathLat = lat;
-        pathLng = lng;
-        pathWay = roadWay.id;
-        return path;
+        waitLast = now;
+        return now - waitSince < 5000;
+    }
+
+    private float sure() {
+        Matcher.Spot b = matcher.best();
+        if (b == null) return (float) matcher.offRoad();
+        double p = 0;
+        for (Matcher.Spot s : matcher.spots()) if (s.way.id == b.way.id && s.dir == b.dir) p += s.p;
+        return (float) p;
+    }
+
+    /** Names the road the car is on, and the road its limit is read for. */
+    private void follow(Roads roads, Matcher.Spot spot, long now) {
+        if (spot == null) {
+            if (now - roadTime > 4000) {
+                roadKey = null;
+                roadName = "";
+            }
+        } else {
+            roadKey = Roads.key(spot.way);
+            roadName = roads.name(spot.way.name);
+            roadTime = now;
+        }
+        if (spot != null && spot.way.name >= 0) {
+            limitKey = roadKey;
+            limitCls = spot.way.cls;
+            limitKeyAt = now;
+        } else if (limitKey != null) {
+            // Through a slip road, a junction, or a stretch without a name the road's limit goes on;
+            // into a street of another kind it does not.
+            boolean goesOn = spot == null || (spot.way.flags & Roads.LINK) != 0 || Math.abs(spot.way.cls - limitCls) <= 1;
+            if (now - limitKeyAt > (goesOn ? 60_000L : 3000L)) {
+                limitKey = spot == null ? null : roadKey;
+                limitCls = spot == null ? 0 : spot.way.cls;
+                limitKeyAt = now;
+            }
+        } else {
+            limitKey = roadKey;
+        }
+    }
+
+    /** The road ahead of every likely guess of where the car is; kept for two seconds on the same stretch. */
+    private void trace(Roads roads, double lat, double lng, long now) {
+        List<Traced> fresh = new ArrayList<>();
+        for (Matcher.Spot s : matcher.spots()) {
+            if (s.p < 0.04 || fresh.size() >= 6) break;
+            long id = s.id();
+            Traced t = null;
+            for (Traced o : traced) {
+                if (o.id == id && now - o.at < 1500 && Geo.dist(o.lat, o.lng, lat, lng) < 2) t = o;
+            }
+            if (t == null) {
+                t = new Traced();
+                try {
+                    t.path = Path.trace(roads, s, TRACE);
+                } catch (RuntimeException e) {
+                    continue;
+                }
+                t.id = id;
+                t.lat = lat;
+                t.lng = lng;
+                t.at = now;
+            }
+            t.p = s.p;
+            fresh.add(t);
+        }
+        traced = fresh;
+    }
+
+    /** How likely a camera is on the car's road ahead (0..1), and the metres to it along that road. */
+    private double[] onRoad(Site s) {
+        double p = 0;
+        double to = -1;
+        for (Traced t : traced) {
+            double a = t.path.along(s);
+            if (a < 0) continue;
+            p += t.p;
+            if (to < 0) to = a;
+        }
+        return new double[] {p, to};
     }
 
     /**
-     * On the traced road: within 35 m of it; when the camera's own road is known by name and the
-     * traced road never takes that name (a service road beside the main road), within 15 m below 90 km/h.
+     * The camera just passed, and the ones standing with it: the pair for the other direction, the
+     * other corners of the same traffic light. They do not alert behind it.
      */
-    private static boolean onRoad(Path road, Site s, double d, float kmh) {
-        double off = road.distTo(s.lat, s.lng);
-        boolean named = s.roadKey != null && s.roadKey.startsWith("n");
-        // At highway speed the car is on the main road even if the map put it on the service road
-        // beside it: the camera of the main road must not be lost.
-        double tol = named && !road.keys.contains(s.roadKey) && kmh < 90 ? 15 : 35;
-        return off <= tol;
+    private boolean justPassed(Site s, long now) {
+        if (passedSite == null || now - passedAt > 60_000L) return false;
+        if (s.id.equals(passedSite.id)) return true;
+        double apart = Geo.dist(s.lat, s.lng, passedSite.lat, passedSite.lng);
+        return apart < (s.type == Site.SIGNAL && passedSite.type == Site.SIGNAL ? 90 : 25) && now - passedAt < 20_000L;
+    }
+
+    private void findNext(double lat, double lng, boolean headingOk, Roads roads, long now, Sites sites, Config cfg) {
+        next = null;
+        nextDist = -1;
+        if (!headingOk) return;
+        Path road = null;
+        Matcher.Spot spot = roads == null ? null : matcher.best();
+        if (spot != null) {
+            try {
+                road = Path.trace(roads, spot, 8000);
+            } catch (RuntimeException e) {
+                road = null;
+            }
+        }
+        double nb = 8000;
+        for (Site s : sites.near(lat, lng, 8000)) {
+            if (!usable(s, cfg) || justPassed(s, now)) continue;
+            double d;
+            if (roads != null) {
+                if (road == null) continue;
+                d = road.along(s);
+                if (d < 0) continue;
+            } else {
+                d = Geo.dist(lat, lng, s.lat, s.lng);
+                if (Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading) > 35) continue;
+            }
+            if (d >= nb) continue;
+            int wb = s.watchBearing();
+            if (roads == null && wb >= 0 && Geo.diff(heading, wb) > 60) continue;
+            nb = d;
+            next = s;
+        }
+        if (next != null) nextDist = (int) Math.round(nb);
     }
 
     /** A diary line about a camera, at most once in ten minutes for each kind and camera. */
@@ -463,15 +603,13 @@ final class Engine {
             double d = Geo.dist(lat, lng, s.lat, s.lng);
             if (d > 30) continue;
             note("miss " + s.id, now, "مريت جنب " + Site.typeName(s.type) + " " + s.id + " (" + Math.round(d) + " م) بدون تنبيه · سرعتك "
-                    + Math.round(kmh) + " · طريقك " + (roadName.isEmpty() ? "—" : roadName));
+                    + Math.round(kmh) + " · طريقك " + where());
         }
     }
 
     private boolean ahead(Site s, double d, double lat, double lng) {
         if (d < 40) return true;
         double ang = Geo.diff(Geo.bearing(lat, lng, s.lat, s.lng), heading);
-        boolean sameRoad = roadKey != null && roadKey.equals(s.roadKey);
-        if (sameRoad) return ang <= 75;
         double lateral = d * Math.sin(Math.toRadians(Math.min(90, ang)));
         return ang <= 30 && lateral <= 50;
     }
@@ -487,7 +625,8 @@ final class Engine {
      * one takes over once it is within limitSwitch (the lower wins when both apply); in between the
      * last limit stays; with nothing known yet, the nearest passed point, else the next one ahead.
      */
-    private int roadLimit(double lat, double lng, boolean useHeading, Sites sites, Config cfg) {
+    private int roadLimit(double lat, double lng, boolean useHeading, long now, Sites sites, Config cfg) {
+        String roadKey = limitKey;
         if (roadKey == null) {
             lastLimit = 0;
             lastLimitRoad = null;

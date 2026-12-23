@@ -8,10 +8,9 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Small persistent store: last crash and test history. */
+/** Small persistent store: the history of the tests. */
 final class Prefs {
     private static final String FILE = "carcheck";
-    private static final String KEY_CRASH = "crash";
     private static final String KEY_HISTORY = "history";
     private static final int MAX_HISTORY = 12;
 
@@ -19,20 +18,6 @@ final class Prefs {
 
     private static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
-    }
-
-    static void installCrashHandler(Context c) {
-        Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
-        if (prev instanceof CrashHandler) return;
-        Thread.setDefaultUncaughtExceptionHandler(new CrashHandler(c.getApplicationContext(), prev));
-    }
-
-    static String crash(Context c) {
-        return sp(c).getString(KEY_CRASH, null);
-    }
-
-    static void clearCrash(Context c) {
-        sp(c).edit().remove(KEY_CRASH).apply();
     }
 
     /** One test run: time | smoothness score | fps | jank % | worst ms | write MB/s (-1 if not run). */
@@ -84,34 +69,5 @@ final class Prefs {
             }
         }
         return out;
-    }
-
-    private static final class CrashHandler implements Thread.UncaughtExceptionHandler {
-        private final Context ctx;
-        private final Thread.UncaughtExceptionHandler prev;
-
-        CrashHandler(Context ctx, Thread.UncaughtExceptionHandler prev) {
-            this.ctx = ctx;
-            this.prev = prev;
-        }
-
-        @Override
-        public void uncaughtException(Thread t, Throwable e) {
-            try {
-                StringWriter sw = new StringWriter();
-                e.printStackTrace(new PrintWriter(sw));
-                String text = Ui.clock(System.currentTimeMillis()) + " • " + t.getName() + "\n" + sw;
-                if (text.length() > 6000) text = text.substring(0, 6000);
-                sp(ctx).edit().putString(KEY_CRASH, text).commit();
-            } catch (Throwable ignored) {
-                // nothing else we can do
-            }
-            if (prev != null) {
-                prev.uncaughtException(t, e);
-            } else {
-                android.os.Process.killProcess(android.os.Process.myPid());
-                System.exit(10);
-            }
-        }
     }
 }

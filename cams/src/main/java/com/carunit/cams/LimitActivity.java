@@ -1,5 +1,6 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
@@ -73,7 +74,7 @@ public class LimitActivity extends Activity {
         } else {
             // From the launcher's card: here and now, before anything else.
             Engine.Live l = Core.get(this).live();
-            if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
+            if (!Core.fresh(l, 15_000L)) {
                 Screen.toast(this, "ما فيه إشارة GPS الحين");
                 Events.add(this, "حد سرعة: ما فيه موقع حديث (" + (from == null ? "الواجهة" : from) + ")");
                 finish();

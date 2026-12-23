@@ -1,11 +1,13 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.location.Location;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -59,6 +61,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         worker = new Handler(t.getLooper());
         beeper = new Beeper(c);
         store.addListener(this);
+        Prefs.sp(c).registerOnSharedPreferenceChangeListener(prefsChanged);
         Events.add(c, "بدأ تطبيق الكاميرات (" + store.count() + " موقع)");
         worker.post(new Runnable() {
             @Override
@@ -73,6 +76,15 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
 
     Engine.Live live() {
         return live;
+    }
+
+    /** Whether a state is of the last few moments. */
+    static boolean fresh(Engine.Live l, long within) {
+        return l != null && l.hasFix && SystemClock.elapsedRealtime() - l.time < within;
+    }
+
+    void onWorker(Runnable r) {
+        worker.post(r);
     }
 
     Roads roads() {
@@ -114,6 +126,19 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
     void onFix(final Location loc) {
         if (pendingFix.getAndSet(loc) == null) worker.post(stepLatest);
         else dropped++;
+    }
+
+    /** "Not on my road", from the bubble: this camera no longer alerts from the road the car is on. */
+    void notMine() {
+        worker.post(new Runnable() {
+            @Override
+            public void run() {
+                String[] r = engine.notMine(SystemClock.elapsedRealtime());
+                if (r == null) return;
+                if (!r[1].isEmpty()) store.setAway(r[0], r[1]);
+                Events.add(app, "قلت إن " + r[0] + " مو على طريقك: " + (r[1].isEmpty() ? "ما عرفت الطريق، سكّتها هالمرة بس" : "ما بينبهك منها على هالطريق (" + r[1] + ")"));
+            }
+        });
     }
 
     void muteCurrent() {
@@ -175,70 +200,107 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
     private long lastUp;
 
     private void step(Location loc) {
-        long now = System.currentTimeMillis();
-        long up = android.os.SystemClock.elapsedRealtime();
+        long wall = System.currentTimeMillis();
+        long up = SystemClock.elapsedRealtime();
         if (lastUp != 0) {
-            long jump = (now - lastWall) - (up - lastUp);
+            long jump = (wall - lastWall) - (up - lastUp);
             if (Math.abs(jump) > 60_000L) Events.add(app, "تغير وقت الجهاز " + (jump > 0 ? "قدّام " : "ورا ") + Math.abs(jump) / 60_000L + " د");
         }
-        lastWall = now;
+        lastWall = wall;
         lastUp = up;
-        long t0 = android.os.SystemClock.elapsedRealtime();
         long nanos = loc.getElapsedRealtimeNanos();
-        if (nanos > 0) lastFixAgeMs = (android.os.SystemClock.elapsedRealtimeNanos() - nanos) / 1_000_000L;
+        if (nanos > 0) lastFixAgeMs = (SystemClock.elapsedRealtimeNanos() - nanos) / 1_000_000L;
         Engine.Live l;
         try {
             l = engine.step(loc.getLatitude(), loc.getLongitude(), loc.getSpeed(), loc.hasSpeed(),
-                    loc.getBearing(), loc.hasBearing(), now, this, roads, config(), this);
+                    loc.getBearing(), loc.hasBearing(), loc.hasAccuracy() ? loc.getAccuracy() : 0, up, wall, this, roads, config(), this);
         } catch (Throwable t) {
+            // One bad reading must not stop the next; the first few of each kind are kept.
+            if (stepErrors++ < 5) Events.add(app, "!! خطأ في المعالجة: " + t + " · " + (t.getStackTrace().length > 0 ? t.getStackTrace()[0] : ""));
             return;
         } finally {
-            lastStepMs = android.os.SystemClock.elapsedRealtime() - t0;
+            lastStepMs = SystemClock.elapsedRealtime() - up;
         }
         live = l;
-        if (now - lastSave > 60_000L) {
-            lastSave = now;
+        if (up - lastSave > 60_000L || lastSave == 0) {
+            lastSave = up;
             Prefs.setLast(app, l.lat, l.lng);
         }
-        final Engine.Live out = l;
-        main.post(new Runnable() {
-            @Override
-            public void run() {
-                for (Watcher w : watchers) w.onLive(out);
-                // Always to the launcher: its card listens only while its home screen shows, so it
-                // never depends on having heard when the home screen came up (that word could be
-                // missed when the unit starts, and the card stayed hidden).
-                Shared.toHome(app, out);
-                note(out);
-                if (firstStep) {
-                    firstStep = false;
-                    Events.add(app, "أول معالجة: سرعة " + Math.round(out.kmh) + "، الطريق " + (out.road == null || out.road.isEmpty() ? "—" : out.road)
-                            + "، الحد " + (out.limit > 0 ? out.limit : "—") + "، أرسلت للواجهة");
-                }
-            }
-        });
+        main.removeCallbacks(tell);
+        main.post(tell);
     }
 
-    private int lastLimit = -1;
-    private long lastOverNote;
+    private int stepErrors;
 
-    /** Diary lines for a drive (the engine writes the alerts): each limit change, speeding past detection. */
+    /** Hands the newest state to the windows, the screens and the launcher. */
+    private final Runnable tell = new Runnable() {
+        @Override
+        public void run() {
+            Engine.Live l = live;
+            for (Watcher w : watchers) w.onLive(l);
+            // Always to the launcher: its card listens only while its home screen shows, so it
+            // never depends on having heard when the home screen came up (that word could be
+            // missed when the unit starts, and the card stayed hidden).
+            Shared.toHome(app, l);
+            note(l);
+            if (firstStep) {
+                firstStep = false;
+                Events.add(app, "أول معالجة: سرعة " + Math.round(l.kmh) + "، الطريق " + (l.road == null || l.road.isEmpty() ? "—" : l.road)
+                        + "، الحد " + (l.limit > 0 ? l.limit : "—") + "، أرسلت للواجهة");
+            }
+        }
+    };
+
+    private int lastLimit = -1;
+    private String limitRoad = "";
+    private long overSince;
+    private int overTop;
+    private int overLimit;
+
+    /** Diary lines for a drive (the engine writes the alerts): each limit change, each stretch past detection. */
     private void note(Engine.Live l) {
         if (l.hasFix && l.limit != lastLimit) {
+            String road = l.road == null || l.road.isEmpty() ? "—" : l.road;
             if (lastLimit >= 0) {
                 Events.add(app, "صار الحد " + (l.limit > 0 ? String.valueOf(l.limit) : "—") + " (كان " + (lastLimit > 0 ? String.valueOf(lastLimit) : "—")
-                        + ") · الطريق " + (l.road == null || l.road.isEmpty() ? "—" : l.road));
+                        + ") · الطريق " + road + (limitRoad.equals(road) ? "" : " (كان " + limitRoad + ")") + " · سرعتك " + Math.round(l.kmh));
             }
             lastLimit = l.limit;
         }
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (l.overDetect && now - lastOverNote > 60_000L) {
-            lastOverNote = now;
-            Events.add(app, "فوق سرعة الرصد: " + Math.round(l.kmh) + " والحد " + l.limit);
+        limitRoad = l.road == null || l.road.isEmpty() ? "—" : l.road;
+        // One line for a whole stretch over the detection speed, when it ends.
+        long now = SystemClock.elapsedRealtime();
+        if (l.overDetect) {
+            if (overSince == 0) {
+                overSince = now;
+                overTop = 0;
+            }
+            overTop = Math.max(overTop, Math.round(l.kmh));
+            overLimit = l.limit;
+        } else if (overSince != 0) {
+            if (now - overSince > 5000) {
+                Events.add(app, "فوق سرعة الرصد " + (now - overSince) / 1000 + " ث: وصلت " + overTop + " والحد " + overLimit);
+            }
+            overSince = 0;
         }
     }
 
+    /** The settings as the engine takes them, read again only after one of them changed. */
+    private volatile Engine.Config config;
+    private volatile int configChange;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsChanged =
+            new android.content.SharedPreferences.OnSharedPreferenceChangeListener() {
+                @Override
+                public void onSharedPreferenceChanged(android.content.SharedPreferences sp, String key) {
+                    configChange++;
+                    config = null;
+                }
+            };
+
     private Engine.Config config() {
+        Engine.Config have = config;
+        if (have != null) return have;
+        int change = configChange;
         Engine.Config c = new Engine.Config();
         for (int t = 0; t < Site.CAM_TYPES; t++) {
             c.on[t] = Prefs.typeOn(app, t);
@@ -253,6 +315,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         c.distBySpeed = Prefs.distBySpeed(app);
         for (int b = 0; b < c.speedDist.length; b++) c.speedDist[b] = Prefs.speedDist(app, b);
         c.roadFocus = Prefs.roadFocus(app);
+        if (change == configChange) config = c;
         return c;
     }
 
@@ -348,12 +411,7 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         roadsReady = true;
     }
 
-    /**
-     * Finds the road each site sits on and the direction it watches: a direction from the file (or
-     * the dialog) is snapped to the nearer direction of travel on the road there, or both ways when
-     * neither is near; with no direction, a one-way carriageway gives its travel direction, unless
-     * the two carriageways of a divided road are equally near (then both ways).
-     */
+    /** Finds the road each camera belongs to and the direction it watches (see Placement). */
     private boolean matchQueued;
 
     private final Runnable matchTask = new Runnable() {
@@ -381,68 +439,18 @@ final class Core implements Engine.Sites, Engine.Out, SiteStore.Listener {
         // A few at a time, so the readings of the car get worked on in between.
         boolean more = all.size() > MATCH_CHUNK;
         List<Site> need = more ? all.subList(0, MATCH_CHUNK) : all;
-        Map<String, String> keys = new HashMap<>();
-        Map<String, Integer> autos = new HashMap<>();
-        Map<String, Integer> snapped = new HashMap<>();
+        Map<String, Placement> places = new HashMap<>();
         for (Site s : need) {
-            List<Roads.Match> cands;
             try {
-                cands = r.candidates(s.lat, s.lng, 40);
-            } catch (RuntimeException ignored) {
-                cands = new java.util.ArrayList<>();
-            }
-            Roads.Match m = null;
-            try {
-                m = r.match(s.lat, s.lng, 0, false, 35, -1);
-            } catch (RuntimeException ignored) {
-                m = null;
-            }
-            keys.put(s.id, m == null ? "" : m.key);
-            if (s.bearing >= 0) {
-                int b = snap(s.bearing, cands);
-                if (b != s.bearing) snapped.put(s.id, b);
-            } else if (m != null) {
-                int t = Roads.travel(m);
-                if (t >= 0 && !dividedHere(m, t, cands)) autos.put(s.id, t);
+                places.put(s.id, Placement.of(r, s));
+            } catch (RuntimeException e) {
+                Placement none = new Placement();
+                none.bearing = s.bearing;
+                places.put(s.id, none);
             }
         }
-        store.setRoadKeys(keys, autos, snapped, !more);
+        store.place(places, !more);
         if (more) queueMatch();
-    }
-
-    /** The direction of travel nearest the written one, from the roads within reach; BOTH when none is near. */
-    static int snap(int written, List<Roads.Match> cands) {
-        if (cands.isEmpty()) return written;
-        int best = -1;
-        double bestDiff = 999;
-        double nearest = cands.get(0).dist;
-        for (Roads.Match m : cands) {
-            if (m.dist > nearest + 25) break;
-            int t = Roads.travel(m);
-            int[] dirs = t >= 0 ? new int[]{t} : new int[]{(int) Math.round(m.bearing + 360) % 360, (int) Math.round(m.bearing + 180) % 360};
-            for (int d : dirs) {
-                double diff = Geo.diff(d, written);
-                if (diff < bestDiff) {
-                    bestDiff = diff;
-                    best = d;
-                }
-            }
-        }
-        if (best < 0) return written;
-        // Across the road (as near one way as the other): watch both ways.
-        if (bestDiff > 80) return Site.BOTH;
-        return best;
-    }
-
-    /** True when another carriageway going the other way is about as near as the matched one. */
-    private static boolean dividedHere(Roads.Match m, int travel, List<Roads.Match> cands) {
-        for (Roads.Match o : cands) {
-            if (o.way == m.way || o.way.id == m.way.id) continue;
-            int t = Roads.travel(o);
-            if (t < 0) continue;
-            if (Geo.diff(t, travel) < 120) continue;
-            if (Math.abs(o.dist - m.dist) <= 12) return true;
-        }
-        return false;
+        else Events.add(app, "ربطت الكاميرات بطرقها");
     }
 }

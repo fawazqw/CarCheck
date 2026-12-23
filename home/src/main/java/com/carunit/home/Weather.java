@@ -1,5 +1,6 @@
 package com.carunit.home;
 
+import com.carunit.shared.Events;
 import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -59,7 +60,7 @@ final class Weather {
     static Now current(Context c) {
         SharedPreferences p = Store.sp(c);
         long t = p.getLong("wTime", 0L);
-        long age = System.currentTimeMillis() - t;
+        long age = Clock.now() - t;
         // A clock behind (right after the unit starts) makes the reading look new: still show it.
         if (t <= 0 || age > SHOW_FOR || age < -SHOW_FOR) return null;
         Now n = new Now();
@@ -73,6 +74,8 @@ final class Weather {
     /** Fetches a new reading in the background when the last one is old or from elsewhere. */
     static void refresh(Context c, final Runnable done) {
         if (busy || !Store.weatherOn(c)) return;
+        // No network at all: nothing to ask, and nothing to write about each minute.
+        if (HomeActivity.net(c).equals("ما فيه")) return;
         final double[] ll = location(c);
         if (ll == null) {
             Events.add(c, "الطقس: ما فيه موقع بعد");
@@ -80,7 +83,7 @@ final class Weather {
         }
         final Context app = c.getApplicationContext();
         final SharedPreferences p = Store.sp(c);
-        long age = System.currentTimeMillis() - p.getLong("wTime", 0L);
+        long age = Clock.now() - p.getLong("wTime", 0L);
         double moved = km(ll[0], ll[1], p.getFloat("wLat", 0f), p.getFloat("wLng", 0f));
         if (age >= 0 && age < FRESH && moved < 10) return;
         Events.add(c, "الطقس: أطلب قراءة (النت " + HomeActivity.net(c) + ")");
@@ -151,7 +154,7 @@ final class Weather {
             text = "غائم";
         }
         p.edit()
-                .putLong("wTime", System.currentTimeMillis())
+                .putLong("wTime", Clock.now())
                 .putInt("wKind", kind)
                 .putInt("wTemp", (int) Math.round(temp))
                 .putString("wText", text)

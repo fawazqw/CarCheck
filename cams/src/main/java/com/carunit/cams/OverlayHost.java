@@ -1,5 +1,6 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -258,15 +259,32 @@ final class OverlayHost implements Core.Watcher {
 
     @Override
     public void onPrompt(final Site s, final boolean stale) {
-        hidePrompt();
-        if (wm == null) return;
-        prompt = new Overlays.Prompt(ctx, s, stale, new Overlays.Answer() {
+        ask(Overlays.Prompt.passed(ctx, s, stale, new Overlays.Answer() {
             @Override
             public void on(boolean yes) {
                 core.answer(s.id, stale, yes);
                 hidePrompt();
             }
-        });
+        }));
+    }
+
+    /** The bubble was held: "this camera is not on my road". */
+    private void askNotMine() {
+        Engine.Live l = core.live();
+        if (l.alert == null) return;
+        ask(Overlays.Prompt.notMine(ctx, l.alert.site, l.road, new Overlays.Answer() {
+            @Override
+            public void on(boolean yes) {
+                if (yes) core.notMine();
+                hidePrompt();
+            }
+        }));
+    }
+
+    private void ask(Overlays.Prompt p) {
+        hidePrompt();
+        if (wm == null) return;
+        prompt = p;
         promptLp = params();
         promptLp.x = anchorX();
         promptLp.y = anchorY() + U.u(118);
@@ -307,7 +325,7 @@ final class OverlayHost implements Core.Watcher {
     private static Engine.Live example() {
         Engine.Live f = new Engine.Live();
         f.hasFix = true;
-        f.time = System.currentTimeMillis();
+        f.time = SystemClock.elapsedRealtime();
         f.kmh = 126;
         f.limit = 120;
         f.road = "الدائري الشمالي";
@@ -345,7 +363,7 @@ final class OverlayHost implements Core.Watcher {
             return;
         }
         Engine.Live l = core.live();
-        boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
+        boolean fresh = Core.fresh(l, 10_000L);
         boolean ownScreen = inApp || App.inFront();
         // The launcher shows its own camera card; the bubble joins it there as chosen in the settings.
         boolean onCarHome = onCarHome() && carHomeCard;
@@ -452,7 +470,8 @@ final class OverlayHost implements Core.Watcher {
         return y < 0 ? U.u(26) : y;
     }
 
-    /** Drag to move (the bubble, the sign and the question move together); a tap on the bubble mutes it. */
+    /** Drag to move (the bubble, the sign and the question move together); a tap on the bubble mutes it,
+     *  holding it says the camera is not on this road. */
     private void draggable(final View v, final WindowManager.LayoutParams lp, final boolean isBubble) {
         final int slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
         v.setOnTouchListener(new View.OnTouchListener() {
@@ -461,6 +480,15 @@ final class OverlayHost implements Core.Watcher {
             int startX;
             int startY;
             boolean dragging;
+            boolean held;
+            final Runnable hold = new Runnable() {
+                @Override
+                public void run() {
+                    held = true;
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    askNotMine();
+                }
+            };
 
             @Override
             public boolean onTouch(View view, MotionEvent e) {
@@ -471,11 +499,16 @@ final class OverlayHost implements Core.Watcher {
                         startX = lp.x;
                         startY = lp.y;
                         dragging = false;
+                        held = false;
+                        if (isBubble) handler.postDelayed(hold, 700);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dx = e.getRawX() - downX;
                         float dy = e.getRawY() - downY;
-                        if (!dragging && Math.hypot(dx, dy) > slop) dragging = true;
+                        if (!dragging && !held && Math.hypot(dx, dy) > slop) {
+                            dragging = true;
+                            handler.removeCallbacks(hold);
+                        }
                         if (dragging) {
                             Point real = new Point();
                             wm.getDefaultDisplay().getRealSize(real);
@@ -489,7 +522,12 @@ final class OverlayHost implements Core.Watcher {
                         }
                         return true;
                     }
+                    case MotionEvent.ACTION_CANCEL:
+                        handler.removeCallbacks(hold);
+                        return true;
                     case MotionEvent.ACTION_UP:
+                        handler.removeCallbacks(hold);
+                        if (held) return true;
                         if (dragging) {
                             Prefs.setAnchor(ctx, lp.x, lp.y);
                             if (bubbleLp != null && bubbleLp != lp) {

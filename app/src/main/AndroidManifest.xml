@@ -7,6 +7,12 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Shared only between our own apps (same signing key): the cameras app's list of sudden restarts. -->
+    <permission
+        android:name="com.carunit.permission.SHARED"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.carunit.permission.SHARED" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

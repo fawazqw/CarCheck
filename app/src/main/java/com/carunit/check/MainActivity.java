@@ -35,6 +35,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.carunit.shared.Crash;
+import com.carunit.shared.Health;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -55,9 +58,10 @@ public class MainActivity extends Activity {
     private static final int TAB_SUMMARY = 0;
     private static final int TAB_APPS = 1;
     private static final int TAB_SETTINGS = 2;
-    private static final int TAB_TESTS = 3;
-    private static final int TAB_REPORT = 4;
-    private static final String[] TAB_NAMES = {"الملخص", "التطبيقات", "الإعدادات", "الاختبارات", "التقرير"};
+    private static final int TAB_REBOOTS = 3;
+    private static final int TAB_TESTS = 4;
+    private static final int TAB_REPORT = 5;
+    private static final String[] TAB_NAMES = {"الملخص", "التطبيقات", "الإعدادات", "الانطفاء", "الاختبارات", "التقرير"};
     private static final String[] FILTERS = {"تحتاج انتباه", "تبدأ مع التشغيل", "تشتغل بالخلفية", "ما تستخدمها", "الكل"};
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -76,12 +80,15 @@ public class MainActivity extends Activity {
     private boolean scanning;
     private boolean testRunning;
     private String lastTestLine;
+    /** The last crash, shown until it is cleared. */
+    private String crash;
 
     @Override
     protected void onCreate(Bundle state) {
         setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
-        Prefs.installCrashHandler(this);
+        crash = Crash.take(this);
+        Crash.watch(this);
         Ui.init(this);
         Window w = getWindow();
         w.setStatusBarColor(Ui.BG);
@@ -133,7 +140,7 @@ public class MainActivity extends Activity {
             TextView t = Ui.text(this, TAB_NAMES[i], 18, Ui.TEXT2, Ui.W_MEDIUM);
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
-            t.setPadding(Ui.u(18), 0, Ui.u(18), 0);
+            t.setPadding(Ui.u(15), 0, Ui.u(15), 0);
             t.setClickable(true);
             t.setFocusable(true);
             t.setOnClickListener(new View.OnClickListener() {
@@ -182,6 +189,7 @@ public class MainActivity extends Activity {
             switch (i) {
                 case TAB_APPS: page = appsPage(); break;
                 case TAB_SETTINGS: page = settingsPage(); break;
+                case TAB_REBOOTS: page = rebootsPage(); break;
                 case TAB_TESTS: page = testsPage(); break;
                 case TAB_REPORT: page = reportPage(); break;
                 default: page = summaryPage(); break;
@@ -274,6 +282,11 @@ public class MainActivity extends Activity {
             m.add(new Model.Metric("أعلى حرارة", "—", "الجهاز ما يسمح بقراءتها", Model.INFO));
         }
 
+        if (r.rebootsKnown) {
+            m.add(new Model.Metric("طفى وأنت تسوق", r.rebootsDriving == 0 ? "ما صار" : r.rebootsDriving + (r.rebootsDriving > 2 && r.rebootsDriving < 11 ? " مرات" : " مرة"),
+                    "آخر أسبوع", r.rebootsDriving == 0 ? Model.OK : Model.BAD));
+        }
+
         String cpuNote = r.cores + " أنوية" + (r.cpuMaxHz > 0 ? Ui.num(" • %.1f GHz", r.cpuMaxHz / 1e9) : "");
         if (!r.cpuReadable) {
             m.add(new Model.Metric("المعالج", "—", cpuNote, Model.INFO));
@@ -355,6 +368,13 @@ public class MainActivity extends Activity {
                     showTab(TAB_APPS);
                 }
             }), Ui.margins(Ui.lp(WRAP, Ui.u(50)), 16, 0, 0, 0));
+        } else if (rec.go == Model.GO_REBOOTS) {
+            row.addView(Ui.button(this, "التفاصيل", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showTab(TAB_REBOOTS);
+                }
+            }), Ui.margins(Ui.lp(WRAP, Ui.u(50)), 16, 0, 0, 0));
         } else if (rec.action != null) {
             String label = rec.actionLabel != null ? rec.actionLabel : "افتح";
             row.addView(Ui.button(this, label, false, new View.OnClickListener() {
@@ -386,7 +406,6 @@ public class MainActivity extends Activity {
     }
 
     private void addCrashCard(LinearLayout col) {
-        String crash = Prefs.crash(this);
         if (crash == null) return;
         LinearLayout c = Ui.card(this);
         c.setBackground(Ui.box(0xFF1F0E0A, Ui.BAD, 18));
@@ -400,7 +419,7 @@ public class MainActivity extends Activity {
         c.addView(Ui.button(this, "مسح", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Prefs.clearCrash(MainActivity.this);
+                crash = null;
                 showTab(tab);
             }
         }), Ui.margins(Ui.lp(WRAP, Ui.u(48)), 0, 10, 0, 0));
@@ -622,6 +641,53 @@ public class MainActivity extends Activity {
             }), Ui.margins(Ui.lp(WRAP, Ui.u(50)), 16, 0, 0, 0));
         }
         return row;
+    }
+
+    // ---------------------------------------------------------------- times the unit went off by itself
+
+    private View rebootsPage() {
+        LinearLayout col = Ui.col(this);
+        if (result == null) {
+            col.addView(loadingCard(), Ui.matchWrap());
+            return scroll(col);
+        }
+        Model.ScanResult r = result;
+        LinearLayout head = Ui.card(this);
+        String title = !r.rebootsKnown ? "ما قدرت أقرا السجل"
+                : r.reboots.isEmpty() ? "ما انطفى من نفسه من يوم بدأ التسجيل"
+                : r.rebootsDriving > 0 ? "انطفى وأنت تسوق " + r.rebootsDriving + " من المرات آخر أسبوع"
+                : "ما انطفى وأنت تسوق آخر أسبوع";
+        head.addView(Ui.text(this, title, 22, r.rebootsDriving > 0 ? Ui.BAD : Ui.TEXT, Ui.W_BOLD), Ui.matchWrap());
+        String about = !r.rebootsKnown
+                ? "السجل يكتبه تطبيق الكاميرات (الإصدار 2 وفوق). ثبّته وافتحه مرة، وارجع اضغط «افحص الآن»."
+                : "تطبيق الكاميرات يكتب كل كم ثانية إن المسجل شغال، ومعها السرعة والحرارة. إذا اشتغل المسجل من جديد، آخر سطر يقول متى طفى ووش كانت حالته.";
+        TextView at = Ui.text(this, about, 16, Ui.TEXT2, Ui.W_REGULAR);
+        at.setLineSpacing(0f, 1.15f);
+        head.addView(at, Ui.margins(Ui.matchWrap(), 0, 6, 0, 0));
+        col.addView(head, Ui.matchWrap());
+
+        if (r.rebootsDriving > 0) {
+            col.addView(Ui.section(this, "وش تشيّك"), Ui.matchWrap());
+            String[][] steps = {
+                    {"الكهرب", "السلك الأصفر (البطارية) والأسود (الأرضي) في فيشة المسجل: لازم يكونون ثابتين. إذا طفى أول ما تدعس مطب، أو طوّل دقايق قبل يرجع، فالاحتمال هنا كبير."},
+                    {"الحرارة", "شوف خانة الحرارة تحت. إذا كانت فوق 80° قبل كل مرة، فالتهوية خلف المسجل ضعيفة أو مروحته واقفة."},
+                    {"نظام المسجل", "إذا التوصيل سليم والحرارة طبيعية، كلّم البائع يعطيك تحديث للنظام، وأعطه أوقات الانطفاء من هنا."}};
+            int n = 1;
+            for (String[] s : steps) col.addView(recRow(n++, new Model.Rec(s[0], s[1], Model.WARN, 0, null, null, Model.GO_NONE)), Ui.margins(Ui.matchWrap(), 0, 0, 0, 10));
+        }
+        if (!r.reboots.isEmpty()) {
+            col.addView(Ui.section(this, "المرات (الأحدث فوق)"), Ui.matchWrap());
+            LinearLayout card = Ui.card(this);
+            for (Health.Reboot x : r.reboots) {
+                LinearLayout line = Ui.row(this);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.addView(Ui.dot(this, x.driving() ? Ui.BAD : Ui.TEXT3, 10));
+                line.addView(Ui.text(this, x.text(), 17, Ui.TEXT, Ui.W_REGULAR), Ui.margins(Ui.weight(1f), 12, 0, 0, 0));
+                card.addView(line, Ui.margins(Ui.matchWrap(), 0, 5, 0, 5));
+            }
+            col.addView(card, Ui.matchWrap());
+        }
+        return scroll(col);
     }
 
     // ---------------------------------------------------------------- tests

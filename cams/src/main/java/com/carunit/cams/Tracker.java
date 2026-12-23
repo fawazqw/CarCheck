@@ -1,5 +1,7 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
+import com.carunit.shared.Health;
 import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -19,42 +21,21 @@ import android.os.SystemClock;
 import android.os.Handler;
 import android.os.Looper;
 
-/** Keeps GPS fixes coming once a second while the unit is on, and hands them to the engine. */
-public class Tracker extends Service implements LocationListener {
+/**
+ * Runs while the unit is on: keeps the receiver's readings coming (Gps) and hands them to the
+ * engine, tells the launcher every few seconds that it is alive even with no position, and keeps
+ * the diary of how it goes.
+ */
+public class Tracker extends Service implements Gps.Out {
     private static final String CHANNEL = "tracking";
     static volatile boolean running;
 
-    // What the receiver did lately, for the setup screen.
-    static volatile long lastCallback;
-    static volatile long lastMove;
-    static volatile float lastSpeed = -1f;
-    /** Satellites used in the last fix and seen, and the last reading's accuracy (for the diary). */
-    static volatile int satUsed = -1;
-    static volatile int satSeen = -1;
-    static volatile float lastAccuracy = -1f;
-    private GnssStatus.Callback gnss;
-
-    static volatile int restarts;
-    static volatile long lastRestart;
-    static volatile String lastWhy = "";
-
     private static Tracker self;
     private final Handler watch = new Handler(Looper.getMainLooper());
-    private long lastNanos;
-    private double lastLat = 999;
-    private double lastLng = 999;
-    private int sameCount;
-    /** Wait before restarting a receiver that went quiet after giving readings; doubles each time. */
-    private long quietWait = 20_000L;
-    private static final long COLD_WAIT = 240_000L;
-    /** A "same spot" restart was done for this stop; another waits until the car moves. */
-    private boolean stillRestarted;
-    private long startedAt;
-    private long lastBeat;
-    private int fixes;
-    private boolean firstFix;
-
-    private LocationManager lm;
+    private Gps gps;
+    private long lastMinute;
+    private long lastLine;
+    private String lastState = "";
 
     static boolean canRun(Context c) {
         return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -85,113 +66,100 @@ public class Tracker extends Service implements LocationListener {
         startForeground(1, notification());
         running = true;
         self = this;
-        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-        startedAt = SystemClock.elapsedRealtime();
-        firstFix = false;
+        gps = new Gps(this, this);
+        startGps();
+        watch.post(beat);
+    }
+
+    private void startGps() {
         try {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
+            gps.start();
             Events.add(this, "بدأت خدمة الموقع");
         } catch (SecurityException | IllegalArgumentException e) {
             // Right after the unit starts, GPS may not be there yet: try again shortly.
             Events.add(this, "خدمة الموقع ما قدرت تبدأ: " + e.getClass().getSimpleName() + " " + e.getMessage() + "، أحاول بعد 5 ث");
-            final android.content.Context app = getApplicationContext();
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            gps.stop();
+            gps = new Gps(this, this);
+            watch.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    Tracker.start(app, true);
+                    startGps();
                 }
             }, 5000L);
-            stopSelf();
-            return;
-        }
-        lastCallback = SystemClock.elapsedRealtime();
-        watch.postDelayed(watchdog, 10_000L);
-        try {
-            gnss = new GnssStatus.Callback() {
-                @Override
-                public void onSatelliteStatusChanged(GnssStatus st) {
-                    int used = 0;
-                    for (int i = 0; i < st.getSatelliteCount(); i++) if (st.usedInFix(i)) used++;
-                    satUsed = used;
-                    satSeen = st.getSatelliteCount();
-                }
-            };
-            lm.registerGnssStatusCallback(gnss, new Handler(Looper.getMainLooper()));
-        } catch (Throwable ignored) {
-            gnss = null;
         }
     }
 
-    private static String sats() {
-        return satSeen < 0 ? "؟" : satUsed + "/" + satSeen;
+    @Override
+    public void onFix(android.location.Location l) {
+        Core.get(this).onFix(l);
     }
 
-    /**
-     * Some units keep handing a listener the same old position (speed 0) after they wake up, or
-     * stop calling it at all; asking the receiver again brings the live position back.
-     */
-    private final Runnable watchdog = new Runnable() {
+    /** Every five seconds. */
+    private final Runnable beat = new Runnable() {
         @Override
         public void run() {
+            watch.postDelayed(this, 5000L);
             long now = SystemClock.elapsedRealtime();
-            long quiet = now - lastCallback;
-            if (!firstFix) {
-                // After the unit was off the receiver starts cold: finding the satellites takes
-                // minutes, and asking it again starts that over (it once took eight minutes
-                // because of restarts every 20 s). Give it four minutes each time.
-                if (quiet > COLD_WAIT) restart("ما فيه قراءة GPS من 4 دقايق");
-            } else if (quiet > quietWait) {
-                restart("ما وصلت قراءات من GPS");
-                quietWait = Math.min(quietWait * 2, COLD_WAIT);
+            Core core = Core.get(Tracker.this);
+            // No reading for a while: the launcher still hears from us, with what the receiver is doing.
+            if (!Core.fresh(core.live(), 4000L)) Shared.toHome(Tracker.this, core.live());
+            if (beats++ % 3 == 0) alive(core);
+            if (now - lastMinute >= 60_000L) {
+                lastMinute = now;
+                minute(core, now);
             }
-            // Once a minute: what came in and what went out.
-            if (now - lastBeat >= 60_000L) {
-                lastBeat = now;
-                Engine.Live l = Core.get(Tracker.this).live();
-                OverlayHost h = OverlayHost.instance;
-                Events.add(Tracker.this, "دقيقة: قراءات GPS " + fixes + " · للواجهة " + Shared.sent + " (بموقع حديث " + Shared.sentFresh + ")"
-                        + " · كلمات الواجهة " + HomeShown.heard + " · الرئيسية ظاهرة " + App.yesNo(Prefs.homeShown(Tracker.this))
-                        + " · السرعة " + Math.round(l.kmh) + " · الحد " + (l.limit > 0 ? l.limit : "—")
-                        + " · النوافذ " + (h == null ? "ما فيه" : h.viaAccessibility ? "إمكانية الوصول" : "فوق التطبيقات")
-                        + " · معالجة " + Core.lastStepMs + " مث"
-                        + " · أقمار " + sats() + (lastAccuracy >= 0 ? " · دقة " + Math.round(lastAccuracy) + " م" : ""));
-                fixes = 0;
-                Shared.sent = 0;
-                Shared.sentFresh = 0;
-                HomeShown.heard = 0;
-            }
-            watch.postDelayed(this, 10_000L);
         }
     };
 
-    private void restart(String why) {
-        if (lm == null) return;
-        long now = SystemClock.elapsedRealtime();
-        if (now - lastRestart < 15_000L) return;
-        lastRestart = now;
-        restarts++;
-        lastWhy = why;
-        lastCallback = now;
-        sameCount = 0;
-        Events.add(this, "إعادة تشغيل GPS: " + why);
-        try {
-            lm.removeUpdates(this);
-        } catch (Throwable ignored) {
-            // not registered
-        }
-        try {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
-        } catch (Throwable ignored) {
-            // tried again by the watchdog
-        }
+    private int beats;
+
+    /** Off the main thread: it writes to the disk. */
+    private void alive(final Core core) {
+        final Engine.Live l = core.live();
+        final int kmh = Core.fresh(l, 20_000L) ? Math.round(l.kmh) : -1;
+        core.onWorker(new Runnable() {
+            @Override
+            public void run() {
+                String line = Health.alive(core.app, kmh);
+                if (line == null) return;
+                java.util.List<Health.Reboot> r = Health.parse(line);
+                if (!r.isEmpty()) Events.add(core.app, "!! المسجل كله طفى واشتغل من نفسه: آخر لحظة " + r.get(0).text());
+            }
+        });
     }
 
-    /** The launcher's home screen came up (the car was likely just switched on): wake the receiver if it is quiet. */
+    /**
+     * What came in and what went out. A drive that goes well is one line every ten minutes; a line
+     * comes sooner when something in it changed (the position came or went, the launcher, the windows).
+     */
+    private void minute(Core core, long now) {
+        Engine.Live l = core.live();
+        OverlayHost h = OverlayHost.instance;
+        boolean fix = Core.fresh(l, 10_000L);
+        String state = (fix ? "موقع" : "بدون موقع") + (Gps.fromNmea ? " (من أسطر المستقبل)" : "")
+                + " · الرئيسية ظاهرة " + App.yesNo(Prefs.homeShown(this))
+                + " · النوافذ " + (h == null ? "ما فيه" : h.viaAccessibility ? "إمكانية الوصول" : "فوق التطبيقات");
+        boolean few = fix && Gps.fixes < 40;
+        if (!state.equals(lastState) || !fix || few || now - lastLine >= 600_000L) {
+            lastLine = now;
+            lastState = state;
+            Events.add(this, "دقيقة: " + state + " · قراءات " + Gps.fixes + " · للواجهة " + Shared.sent
+                    + " · كلمات الواجهة " + HomeShown.heard
+                    + (fix ? " · السرعة " + Math.round(l.kmh) + " · الحد " + (l.limit > 0 ? l.limit : "—")
+                    + " · الطريق " + (l.road == null || l.road.isEmpty() ? "—" : l.road) + " " + Math.round(l.sure * 100) + "%" : "")
+                    + " · معالجة " + Core.lastStepMs + " مث"
+                    + " · أقمار " + Gps.sats() + (Gps.lastAccuracy >= 0 && fix ? " · دقة " + Math.round(Gps.lastAccuracy) + " م" : "")
+                    + (fix ? "" : " · " + Gps.nmeaState) + " · حرارة " + Health.temperature(this) + "°");
+        }
+        Gps.fixes = 0;
+        Shared.sent = 0;
+        HomeShown.heard = 0;
+    }
+
+    /** The launcher's home screen came up: wake the receiver if it is quiet. */
     static void nudge() {
         Tracker t = self;
-        if (t == null) return;
-        // Only when readings stopped coming, never while the receiver is still finding satellites.
-        if (t.firstFix && SystemClock.elapsedRealtime() - lastCallback > 5_000L) t.restart("تشغيل السيارة");
+        if (t != null && t.gps != null) t.gps.nudge();
     }
 
     @Override
@@ -207,74 +175,13 @@ public class Tracker extends Service implements LocationListener {
         if (self == this) self = null;
         watch.removeCallbacksAndMessages(null);
         OverlayHost.serviceGone(this);
-        try {
-            if (lm != null) lm.removeUpdates(this);
-            if (lm != null && gnss != null) lm.unregisterGnssStatusCallback(gnss);
-        } catch (Throwable ignored) {
-            // already removed
-        }
+        if (gps != null) gps.stop();
         super.onDestroy();
     }
 
     @Override
     public IBinder onBind(Intent intent) {
         return null;
-    }
-
-    @Override
-    public void onLocationChanged(Location location) {
-        if (location == null) return;
-        long now = SystemClock.elapsedRealtime();
-        if (!firstFix) {
-            firstFix = true;
-            Events.add(this, "أول قراءة GPS بعد " + (now - startedAt) / 1000 + " ث · أقمار " + sats()
-                    + " · دقة " + Math.round(location.getAccuracy()) + " م");
-        }
-        lastCallback = now;
-        quietWait = 20_000L;
-        fixes++;
-        lastSpeed = location.hasSpeed() ? location.getSpeed() * 3.6f : -1f;
-        lastAccuracy = location.hasAccuracy() ? location.getAccuracy() : -1f;
-        // The same reading again (same fix time, or the very same spot without speed for a minute): stale.
-        long nanos = location.getElapsedRealtimeNanos();
-        boolean sameFix = nanos != 0 && nanos == lastNanos;
-        boolean sameSpot = location.getLatitude() == lastLat && location.getLongitude() == lastLng;
-        lastNanos = nanos;
-        lastLat = location.getLatitude();
-        lastLng = location.getLongitude();
-        if (!sameSpot || location.getSpeed() > 0.5f) {
-            lastMove = now;
-            stillRestarted = false;
-        }
-        sameCount = sameFix || (sameSpot && location.getSpeed() <= 0.5f) ? sameCount + 1 : 0;
-        if (sameFix && sameCount >= 5) {
-            restart("قراءة GPS ما تتغير");
-        } else if (sameCount >= 60) {
-            // Standing still (parked, at a light) gives the very same spot too: restart once per
-            // stop in case the receiver froze, not every minute while the car waits.
-            if (!stillRestarted) {
-                stillRestarted = true;
-                restart("الموقع ثابت دقيقة كاملة");
-            } else {
-                sameCount = 0;
-            }
-        }
-        Core.get(this).onFix(location);
-    }
-
-    @Override
-    public void onStatusChanged(String provider, int status, Bundle extras) {
-        // not needed
-    }
-
-    @Override
-    public void onProviderEnabled(String provider) {
-        Events.add(this, "النظام شغّل " + provider);
-    }
-
-    @Override
-    public void onProviderDisabled(String provider) {
-        Events.add(this, "النظام طفّى " + provider);
     }
 
     private Notification notification() {

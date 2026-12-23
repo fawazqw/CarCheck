@@ -30,7 +30,7 @@ final class ReportBuilder {
         if (r.storTotal > 0) {
             sb.append("المساحة: ").append(Ui.bytes(r.storFree)).append(" فاضية من ").append(Ui.bytes(r.storTotal)).append('\n');
         }
-        sb.append("الحرارة: ").append(Float.isNaN(r.maxTemp) ? "غير متاحة" : Ui.num("%.0f°", r.maxTemp) + " (" + r.maxTempZone + ")").append('\n');
+        sb.append("الحرارة: ").append(Float.isNaN(r.maxTemp) ? "غير متاحة" : Ui.num("%.0f°", r.maxTemp)).append('\n');
         if (!r.temps.isEmpty()) sb.append("  ").append(Scanner.join(r.temps)).append('\n');
         sb.append("المعالج: ").append(r.cores).append(" أنوية");
         if (r.cpuMaxHz > 0) sb.append(Ui.num(" • أقصى %.2f GHz", r.cpuMaxHz / 1e9));
@@ -38,6 +38,11 @@ final class ReportBuilder {
         if (r.load1 >= 0) sb.append(Ui.num(" • الحمل %.2f / %.2f / %.2f", r.load1, r.load5, r.load15));
         sb.append('\n');
         sb.append("آخر تشغيل كامل: قبل ").append(Ui.dur(r.uptimeMs)).append('\n');
+
+        if (!r.reboots.isEmpty()) {
+            sb.append("\n[الانطفاء المفاجئ للمسجل]\n");
+            for (int k = 0; k < Math.min(20, r.reboots.size()); k++) sb.append(r.reboots.get(k).text()).append('\n');
+        }
 
         sb.append("\n[أهم الخطوات]\n");
         int i = 1;

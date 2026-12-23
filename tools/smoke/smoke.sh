@@ -8,6 +8,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT="${SMOKE_OUT:-$PWD/smoke-out}"
 HOME_APK="${HOME_APK:-$PWD/CarHome.apk}"
 CAMS_APK="${CAMS_APK:-$PWD/CarCams.apk}"
+CHECK_APK="${CHECK_APK:-$PWD/CarCheck.apk}"
 PKG=com.carunit.cams
 mkdir -p "$OUT"
 n=0
@@ -93,6 +94,7 @@ adb logcat -c; adb logcat -b crash -c
 step "Install"
 adb install -r "$HOME_APK"
 adb install -r "$CAMS_APK"
+adb install -r "$CHECK_APK"
 adb shell dumpsys package $PKG | grep -E "versionCode|versionName" | head -2
 
 step "First start, no permissions (what crashed on the unit)"
@@ -188,27 +190,28 @@ sleep 3
 adb shell input swipe 960 620 960 140 400
 sleep 2
 shot launcher-settings-clock
-tap "شكل الساعة رياضي" && back && sleep 2 && shot launcher-sport
-adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
-sleep 3
-adb shell input swipe 960 620 960 140 400
-sleep 1
-adb shell input swipe 960 620 960 300 400
+adb shell input swipe 960 620 960 200 400
 sleep 2
 shot launcher-settings-clock-2
-tap "شكل الساعة أبيض كروم" && back && sleep 2 && shot launcher-chrome
-adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
-sleep 3
-adb shell input swipe 960 620 960 140 400
-sleep 1
-adb shell input swipe 960 620 960 300 400
+adb shell input swipe 960 620 960 200 400
 sleep 2
-tap "شكل الساعة مربع أرقام" && back && sleep 2 && shot launcher-square-digits
-adb shell am start -n com.carunit.home/.SetupActivity > /dev/null 2>&1
-sleep 3
-adb shell input swipe 960 620 960 140 400
-sleep 2
-tap "شكل الساعة حلقات" && back && sleep 2
+shot launcher-settings-clock-3
+tap "شكل الساعة قلاب" && back && sleep 2 && shot launcher-flip
+# The other new faces, chosen in the saved settings.
+face() {
+    adb shell am force-stop com.carunit.home
+    local f=/data/data/com.carunit.home/shared_prefs/home.xml
+    adb shell "sed -i '/name=\"clockStyle\"/d; s#</map>#<int name=\"clockStyle\" value=\"$1\" /></map>#' $f"
+    adb shell input keyevent KEYCODE_HOME
+    sleep 5
+    shot "face-$2"
+}
+face 12 sky
+face 13 words
+face 15 chrono
+face 17 star
+face 23 moon
+face 4 rings
 adb shell cat /data/data/com.carunit.home/shared_prefs/home.xml 2> /dev/null | grep -E "wText|wTemp|wTime|clockStyle" | tee "$OUT/launcher-prefs.txt"
 
 step "Drive the test route"
@@ -224,6 +227,9 @@ for i in "${!ROUTE[@]}"; do
         44) adb shell am start -a android.settings.SETTINGS > /dev/null 2>&1 ;;
         50) shot sign-over-other-app ;;
         61) shot belt-bubble ;;
+        64) adb shell input swipe 130 110 130 110 950 & ;;  # held: "not on my road"
+        66) shot bubble-held ;;
+        67) adb shell input tap 170 403 ;;  # «رجوع»
         75) shot maybe-bubble ;;
         84) adb shell am start -n $PKG/.DriveActivity > /dev/null 2>&1 ;;
         88) shot drive-screen ;;
@@ -408,6 +414,14 @@ echo "-- cameras diary:"; adb shell cat /data/data/$PKG/files/events.txt 2> /dev
 adb shell pm enable com.carunit.cams/.Link > /dev/null 2>&1
 sleep 8
 shot kick-linked-again
+
+step "The check app: summary and the page of sudden restarts"
+adb shell am start -n com.carunit.check/.MainActivity > /dev/null 2>&1
+sleep 9
+shot check-summary
+tap "الانطفاء" && shot check-reboots
+adb shell cat /data/data/$PKG/files/reboots.txt 2> /dev/null
+adb shell input keyevent KEYCODE_HOME
 
 step "Logs"
 adb logcat -d -b crash >> "$OUT/crash.txt" 2> /dev/null

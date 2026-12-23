@@ -87,7 +87,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
         refreshSites();
         Engine.Live l = core.live();
         if (l.hasFix) onLive(l);
-        String crash = App.takeCrash(this);
+        String crash = com.carunit.shared.Crash.take(this);
         if (crash != null) {
             Screen.message(this, "صار خطأ في التطبيق", "صوّر هذي الرسالة وأرسلها عشان ينصلح:\n\n" + crash);
         } else if (!Prefs.setupShown(this)) {
@@ -217,7 +217,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
                 double lat = map.hasMe() ? map.meLat() : Prefs.lastLat(MainActivity.this);
                 double lng = map.hasMe() ? map.meLng() : Prefs.lastLng(MainActivity.this);
                 Engine.Live l = core.live();
-                boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 15_000L && map.hasMe();
+                boolean fresh = Core.fresh(l, 15_000L) && map.hasMe();
                 SiteDialog.show(MainActivity.this, null, lat, lng, fresh ? Math.round(l.heading) : -1);
             }
         }), U.m(new LinearLayout.LayoutParams(0, U.u(51), 1f), 9, 0, 0, 0));
@@ -407,7 +407,7 @@ public class MainActivity extends Activity implements Core.Watcher, SiteStore.Li
 
     private void saveHere() {
         Engine.Live l = core.live();
-        if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
+        if (!Core.fresh(l, 15_000L)) {
             Screen.toast(this, "ما فيه إشارة GPS الحين");
             return;
         }

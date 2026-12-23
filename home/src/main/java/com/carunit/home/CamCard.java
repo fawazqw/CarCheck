@@ -1,5 +1,6 @@
 package com.carunit.home;
 
+import com.carunit.shared.Events;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
@@ -51,6 +52,11 @@ final class CamCard {
     private final TextView idleRoad;
     private final Sign idleSign;
     private final LinearLayout idleSpeedBox;
+
+    /** Instead of the two: no position yet, or the cameras app is not running. */
+    private final LinearLayout notice;
+    private final TextView noticeText;
+    private final TextView noticeMore;
 
     private final LinearLayout near;
     private final TextView nearDist;
@@ -143,6 +149,19 @@ final class CamCard {
         near.addView(nearSpeedBox, U.m(U.wrap(), 17, 0, 0, 0));
         root.addView(near, U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(78)));
 
+        notice = U.row(c);
+        notice.setGravity(Gravity.CENTER_VERTICAL);
+        notice.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        notice.setPaddingRelative(U.u(20), 0, U.u(24), 0);
+        notice.addView(new IconView(c, IconView.PIN, 0xFF8C8C8C), U.lp(U.u(23), U.u(23)));
+        LinearLayout nt = U.col(c);
+        noticeText = U.text(c, "", 18, U.TEXT, U.W_MEDIUM);
+        noticeMore = U.text(c, "", 13, U.TEXT3, U.W_REGULAR);
+        nt.addView(noticeText, U.wrap());
+        nt.addView(noticeMore, U.wrap());
+        notice.addView(nt, U.m(U.wrap(), 14, 0, 0, 0));
+        root.addView(notice, U.lp(ViewGroup.LayoutParams.WRAP_CONTENT, U.u(69)));
+
         root.setClickable(true);
         root.setContentDescription("كرت الكاميرات");
         root.setOnClickListener(new View.OnClickListener() {
@@ -178,22 +197,39 @@ final class CamCard {
         });
     }
 
+    private int edgeColor;
+
+    private void only(View part, int edge) {
+        U.show(idle, part == idle);
+        U.show(near, part == near);
+        U.show(notice, part == notice);
+        if (edge != edgeColor) {
+            edgeColor = edge;
+            root.setBackground(edge(edge, 60));
+        }
+        U.show(root, true);
+    }
+
     /** Fills the card from the cameras app's broadcast; returns false when there is nothing to show. */
     boolean update(Intent i) {
-        if (!i.getBooleanExtra("fix", false)) {
-            root.setVisibility(View.GONE);
+        boolean signOn = i.getBooleanExtra("signOn", true);
+        // The cameras app's setting: the bubble alone on the home screen hides this card.
+        if (i.getIntExtra("homeMode", 0) == 2) {
+            hide();
             return false;
         }
-        boolean signOn = i.getBooleanExtra("signOn", true);
+        if (!i.getBooleanExtra("fix", false)) {
+            if (!i.getBooleanExtra("searching", false)) {
+                hide();
+                return false;
+            }
+            searching(i.getIntExtra("satUsed", -1), i.getIntExtra("satSeen", -1), i.getIntExtra("searchSec", 0));
+            return true;
+        }
         int speed = i.getIntExtra("speed", 0);
         int limit = i.getIntExtra("limit", 0);
         boolean over = i.getBooleanExtra("over", false);
         boolean overDetect = i.getBooleanExtra("overDetect", false);
-        // The cameras app's setting: the bubble alone on the home screen hides this card.
-        if (i.getIntExtra("homeMode", 0) == 2) {
-            root.setVisibility(View.GONE);
-            return false;
-        }
         if (i.getBooleanExtra("alert", false)) {
             int dist = i.getIntExtra("aDist", 0);
             int total = Math.max(1, i.getIntExtra("aTotal", 1000));
@@ -202,50 +238,60 @@ final class CamCard {
             boolean maybe = i.getBooleanExtra("aMaybe", false);
             int road = i.getIntExtra("aRoad", 0);
             int detect = i.getIntExtra("aDetect", 0);
-            nearDist.setText(distNumber(dist));
-            nearUnit.setText(dist >= 1000 ? "كم" : "م");
-            nearLabel.setText(i.getStringExtra("aLabel"));
+            U.set(nearDist, distNumber(dist));
+            U.set(nearUnit, dist >= 1000 ? "كم" : "م");
+            U.set(nearLabel, i.getStringExtra("aLabel"));
             int color = level == 2 ? BAD : level == 1 ? WARN : GOOD;
             nearBar.set(1f - dist / (float) total, maybe ? 0xFF7A7A7A : type == 1 ? 0xFF5AA9E6 : type == 2 ? 0xFFF2C14E : type == 3 ? 0xFFB98AF0 : U.ACCENT);
             boolean belt = type == 1;
-            nearSpeedBox.setVisibility(belt ? View.GONE : View.VISIBLE);
-            nearSpeed.setText(String.valueOf(speed));
+            U.show(nearSpeedBox, !belt);
+            U.set(nearSpeed, String.valueOf(speed));
             nearSpeed.setTextColor(color);
-            nearDetect.setText(detect > 0 ? (type == 2 ? "إشارة · الرصد " : type == 3 ? "ثابتة · الرصد " : "الرصد ") + detect : "");
+            U.set(nearDetect, detect > 0 ? (type == 2 ? "إشارة · الرصد " : type == 3 ? "ثابتة · الرصد " : "الرصد ") + detect : "");
             nearSign.set(road > 0 ? road : limit);
-            near.setVisibility(View.VISIBLE);
-            idle.setVisibility(View.GONE);
-            root.setBackground(edge(belt || maybe ? 0xFF2A2A2A : level == 2 ? BAD : level == 1 ? WARN : 0xFF2A2A2A, 60));
-            root.setVisibility(View.VISIBLE);
+            only(near, belt || maybe ? 0xFF2A2A2A : level == 2 ? BAD : level == 1 ? WARN : 0xFF2A2A2A);
             return true;
         }
         int nd = i.getIntExtra("nextDist", -1);
         boolean hasNext = nd >= 0 && i.getStringExtra("nextId") != null;
         if (!hasNext && !signOn) {
-            root.setVisibility(View.GONE);
+            hide();
             return false;
         }
-        idleNext.setVisibility(hasNext ? View.VISIBLE : View.GONE);
+        U.show(idleNext, hasNext);
         if (hasNext) {
-            idleDist.setText(nd >= 1000 ? String.format(Locale.US, "%.1f كم", nd / 1000f) : distNumber(nd) + " م");
-            idleLabel.setText("موقع " + i.getStringExtra("nextId"));
+            U.set(idleDist, nd >= 1000 ? String.format(Locale.US, "%.1f كم", nd / 1000f) : distNumber(nd) + " م");
+            U.set(idleLabel, "موقع " + i.getStringExtra("nextId"));
         }
-        idleDivider.setVisibility(hasNext && signOn ? View.VISIBLE : View.GONE);
-        idleSpeedBox.setVisibility(signOn ? View.VISIBLE : View.GONE);
-        idleSpeed.setText(String.valueOf(speed));
+        U.show(idleDivider, hasNext && signOn);
+        U.show(idleSpeedBox, signOn);
+        U.set(idleSpeed, String.valueOf(speed));
         idleSpeed.setTextColor(limit <= 0 ? U.TEXT : overDetect ? BAD : over ? WARN : GOOD);
         String road = i.getStringExtra("road");
-        idleRoad.setText(road == null || road.isEmpty() ? "" : road);
+        U.set(idleRoad, road == null || road.isEmpty() ? "" : road);
         idleSign.set(limit);
-        idle.setVisibility(View.VISIBLE);
-        near.setVisibility(View.GONE);
-        root.setBackground(edge(overDetect ? BAD : over ? WARN : EDGE, 60));
-        root.setVisibility(View.VISIBLE);
+        only(idle, overDetect ? BAD : over ? WARN : EDGE);
         return true;
     }
 
+    /** The cameras app runs but has no position: how the search goes, instead of nothing at all. */
+    private void searching(int used, int seen, int seconds) {
+        U.set(noticeText, seconds > 90 ? "GPS المسجل ما عطى موقع" : "يبحث عن GPS");
+        String more = seen <= 0 ? "ما لقى أقمار للحين" : "الأقمار " + Math.max(0, used) + " من " + seen;
+        if (seconds >= 10) more += " · من " + (seconds < 90 ? seconds + " ث" : (seconds + 30) / 60 + " د");
+        U.set(noticeMore, more);
+        only(notice, EDGE);
+    }
+
+    /** The cameras app is closed and the launcher could not open it. */
+    void closed() {
+        U.set(noticeText, "الكاميرات مقفولة");
+        U.set(noticeMore, "اضغط هنا لتشغيلها");
+        only(notice, EDGE);
+    }
+
     void hide() {
-        root.setVisibility(View.GONE);
+        U.show(root, false);
     }
 
     private static String distNumber(int m) {
@@ -316,7 +362,9 @@ final class CamCard {
         }
 
         void set(float v, int color) {
-            p = Math.max(0f, Math.min(1f, v));
+            float now = Math.max(0f, Math.min(1f, v));
+            if (now == p && fill.getColor() == color) return;
+            p = now;
             fill.setColor(color);
             invalidate();
         }

@@ -88,9 +88,15 @@ final class SiteStore {
         return l == null ? new ArrayList<Site>() : new ArrayList<>(l);
     }
 
+    synchronized int waitingCount() {
+        int n = 0;
+        for (Site s : byId.values()) if (s.ways == null || s.roadKey == null) n++;
+        return n;
+    }
+
     synchronized List<Site> needingRoad() {
         List<Site> out = new ArrayList<>();
-        for (Site s : byId.values()) if (s.roadKey == null) out.add(s);
+        for (Site s : byId.values()) if (s.ways == null || s.roadKey == null) out.add(s.copy());
         return out;
     }
 
@@ -155,18 +161,14 @@ final class SiteStore {
         notifyChanged();
     }
 
-    /** Road keys worked out from the roads data ("" when a site is on no known road). */
-    synchronized void setRoadKeys(Map<String, String> keys, Map<String, Integer> bearings, Map<String, Integer> snapped, boolean notify) {
-        if (keys.isEmpty()) return;
+    /** Where cameras stand on the map, worked out from the roads (by camera id). */
+    synchronized void place(Map<String, Placement> places, boolean notify) {
+        if (places.isEmpty()) return;
         List<Site> changed = new ArrayList<>();
-        for (Map.Entry<String, String> e : keys.entrySet()) {
+        for (Map.Entry<String, Placement> e : places.entrySet()) {
             Site s = byId.get(e.getKey());
             if (s == null) continue;
-            s.roadKey = e.getValue();
-            Integer b = bearings.get(e.getKey());
-            s.autoBearing = b == null ? -1 : b;
-            Integer sn = snapped.get(e.getKey());
-            if (sn != null && s.bearing >= 0) s.bearing = sn;
+            e.getValue().apply(s);
             changed.add(s);
         }
         db.putAll(changed);
@@ -174,11 +176,24 @@ final class SiteStore {
         if (notify) notifyChanged();
     }
 
-    synchronized void clearRoadKeys() {
-        for (Site s : byId.values()) {
-            s.roadKey = null;
-            s.autoBearing = -1;
+    /** The driver said a camera does not watch these ways (as "id:dir,id:dir"). */
+    synchronized void setAway(String id, String ways) {
+        Site s = byId.get(id);
+        if (s == null || ways == null) return;
+        if (ways.isEmpty()) {
+            s.away = "";
+        } else {
+            for (String w : ways.split(",")) {
+                if ((',' + s.away + ',').contains(',' + w + ',')) continue;
+                s.away = s.away.isEmpty() ? w : s.away + "," + w;
+            }
         }
+        db.put(s);
+        notifyChanged();
+    }
+
+    synchronized void clearRoadKeys() {
+        for (Site s : byId.values()) s.unplace();
         db.replaceAll(byId.values());
         reindex();
     }
@@ -232,19 +247,23 @@ final class SiteStore {
 
     private static final class Db extends SQLiteOpenHelper {
         Db(Context c) {
-            super(c, "cams.db", null, 1);
+            super(c, "cams.db", null, 2);
         }
 
         @Override
         public void onCreate(SQLiteDatabase d) {
             d.execSQL("CREATE TABLE sites (id TEXT PRIMARY KEY, lat REAL, lng REAL, type INTEGER, road INTEGER,"
                     + " detect INTEGER, bearing INTEGER, status INTEGER, confirmedAt INTEGER, muted INTEGER,"
-                    + " manual INTEGER, note TEXT, roadKey TEXT, autoBearing INTEGER)");
+                    + " manual INTEGER, note TEXT, roadKey TEXT, autoBearing INTEGER, ways TEXT, away TEXT)");
         }
 
         @Override
         public void onUpgrade(SQLiteDatabase d, int oldV, int newV) {
-            // first version
+            if (oldV < 2) {
+                // Version 2: the ways each camera watches, and the ones the driver ruled out.
+                d.execSQL("ALTER TABLE sites ADD COLUMN ways TEXT");
+                d.execSQL("ALTER TABLE sites ADD COLUMN away TEXT");
+            }
         }
 
         List<Site> loadAll() {
@@ -252,7 +271,7 @@ final class SiteStore {
             Cursor c = null;
             try {
                 c = getReadableDatabase().rawQuery("SELECT id, lat, lng, type, road, detect, bearing, status, confirmedAt,"
-                        + " muted, manual, note, roadKey, autoBearing FROM sites", null);
+                        + " muted, manual, note, roadKey, autoBearing, ways, away FROM sites", null);
                 while (c.moveToNext()) {
                     Site s = new Site();
                     s.id = c.getString(0);
@@ -269,6 +288,8 @@ final class SiteStore {
                     s.note = c.isNull(11) ? "" : c.getString(11);
                     s.roadKey = c.isNull(12) ? null : c.getString(12);
                     s.autoBearing = c.isNull(13) ? -1 : c.getInt(13);
+                    s.ways = c.isNull(14) ? null : c.getString(14);
+                    s.away = c.isNull(15) ? "" : c.getString(15);
                     out.add(s);
                 }
             } catch (Throwable ignored) {
@@ -296,6 +317,9 @@ final class SiteStore {
             if (s.roadKey == null) v.putNull("roadKey");
             else v.put("roadKey", s.roadKey);
             v.put("autoBearing", s.autoBearing);
+            if (s.ways == null) v.putNull("ways");
+            else v.put("ways", s.ways);
+            v.put("away", s.away);
             return v;
         }
 

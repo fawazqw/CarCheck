@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Asking the system to give the receiver the time and satellite data, when it is stuck. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Only to find the sites file on units without a system file picker. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -133,7 +135,7 @@
 
         <!-- The report: "self" only for our launcher (same key); a finished report for the app it is sent with. -->
         <provider
-            android:name=".ReportProvider"
+            android:name="com.carunit.shared.ReportProvider"
             android:authorities="com.carunit.cams.report"
             android:exported="true"
             android:grantUriPermissions="true"

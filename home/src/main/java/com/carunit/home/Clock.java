@@ -20,6 +20,26 @@ final class Clock {
 
     private Clock() {}
 
+    /** Added to the unit's clock when the satellites say it is wrong. */
+    private static volatile long offset;
+    private static volatile boolean satellites;
+
+    /** The time by the satellites (0 when not known): the unit starts months back until it finds the internet. */
+    static void satellites(long gps) {
+        if (gps <= 0) return;
+        long diff = gps - System.currentTimeMillis();
+        satellites = true;
+        offset = Math.abs(diff) > 90_000L ? diff : 0;
+    }
+
+    static boolean bySatellites() {
+        return satellites;
+    }
+
+    static long now() {
+        return System.currentTimeMillis() + offset;
+    }
+
     private static boolean settling() {
         return SystemClock.elapsedRealtime() < SETTLING;
     }

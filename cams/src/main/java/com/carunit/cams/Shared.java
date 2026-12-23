@@ -1,7 +1,9 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
 import android.content.Context;
 import android.content.Intent;
+import android.os.SystemClock;
 
 /** Tells the launcher what to show on its camera card (only apps signed with our key can listen). */
 final class Shared {
@@ -18,7 +20,6 @@ final class Shared {
     }
 
     static volatile int sent;
-    static volatile int sentFresh;
     private static volatile boolean failedOnce;
 
     static void toHome(Context c, Engine.Live l) {
@@ -26,8 +27,14 @@ final class Shared {
         try {
             Intent i = new Intent(ACTION);
             i.setPackage(CamService.CARHOME);
-            boolean fresh = l.hasFix && System.currentTimeMillis() - l.time < 10_000L;
+            boolean fresh = Core.fresh(l, 10_000L);
             i.putExtra("fix", fresh);
+            // Without a position the card says so, and how the search goes.
+            i.putExtra("searching", !fresh && Tracker.running);
+            i.putExtra("satUsed", Gps.satUsed);
+            i.putExtra("satSeen", Gps.satSeen);
+            i.putExtra("searchSec", Gps.searchingSince == 0 ? 0 : (int) ((SystemClock.elapsedRealtime() - Gps.searchingSince) / 1000));
+            i.putExtra("gpsTime", Gps.time());
             i.putExtra("speed", Math.round(l.kmh));
             i.putExtra("limit", l.limit);
             i.putExtra("road", l.road == null ? "" : l.road);
@@ -56,7 +63,6 @@ final class Shared {
             }
             c.sendBroadcast(i, PERMISSION);
             sent++;
-            if (fresh) sentFresh++;
         } catch (Throwable t) {
             // the launcher is not there
             if (!failedOnce) {

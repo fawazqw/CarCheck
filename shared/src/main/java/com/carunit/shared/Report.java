@@ -1,4 +1,4 @@
-package com.carunit.home;
+package com.carunit.shared;
 
 import android.app.ActivityManager;
 import android.app.usage.UsageStatsManager;
@@ -39,18 +39,25 @@ import java.util.TreeMap;
 /**
  * This app's part of the report sent for a diagnosis: the unit, the app's process and
  * permissions, what keeps it running, its settings, its live state, its saved crashes, its diary
- * and its own system log. The same file is in both apps (only the package differs); the
- * app's own live state comes from Diag.
+ * and its own system log. The app's own live state comes from what it gave to Report.live.
  */
-final class Report {
-    static final String HOME = "com.carunit.home";
-    static final String CAMS = "com.carunit.cams";
-    static final String CHECK = "com.carunit.check";
-    static final String CRASHES = "crashes.txt";
+public final class Report {
+    /** What the app itself knows about its state now. */
+    public interface Live {
+        void state(Context c, StringBuilder b);
+    }
+
+    /** Set when the app starts. */
+    public static volatile Live live;
+
+    public static final String HOME = "com.carunit.home";
+    public static final String CAMS = "com.carunit.cams";
+    public static final String CHECK = "com.carunit.check";
+    public static final String CRASHES = "crashes.txt";
 
     private Report() {}
 
-    static String section(Context c) {
+    public static String section(Context c) {
         StringBuilder b = new StringBuilder(64_000);
         String pkg = c.getPackageName();
         b.append("\n################################################################\n");
@@ -83,7 +90,7 @@ final class Report {
         }
         head(b, "live state");
         try {
-            Diag.state(c, b);
+            if (live != null) live.state(c, b);
         } catch (Throwable t) {
             line(b, "state", "failed: " + t);
         }
@@ -337,25 +344,25 @@ final class Report {
         return s.length() > 160 ? s.substring(0, 160) + "…" : s;
     }
 
-    static void head(StringBuilder b, String title) {
+    public static void head(StringBuilder b, String title) {
         b.append("\n=== ").append(title).append(" ===\n");
     }
 
-    static void line(StringBuilder b, String key, Object value) {
+    public static void line(StringBuilder b, String key, Object value) {
         b.append(key).append(": ").append(value).append('\n');
     }
 
-    static String stamp(long wall) {
+    public static String stamp(long wall) {
         return wall <= 0 ? "—" : new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(wall));
     }
 
     /** "how long ago" for an elapsedRealtime mark; "never" for 0. */
-    static String ago(long elapsedMark) {
+    public static String ago(long elapsedMark) {
         if (elapsedMark <= 0) return "never";
         return dur(SystemClock.elapsedRealtime() - elapsedMark) + " ago";
     }
 
-    static String dur(long ms) {
+    public static String dur(long ms) {
         if (ms < 0) return "-" + dur(-ms);
         long s = ms / 1000;
         if (s < 120) return s + "s";
@@ -411,7 +418,7 @@ final class Report {
         return n;
     }
 
-    static String readFile(File f, int max) {
+    public static String readFile(File f, int max) {
         if (!f.exists()) return "";
         try {
             RandomAccessFile r = new RandomAccessFile(f, "r");
@@ -431,7 +438,7 @@ final class Report {
     }
 
     /** Runs a command and returns what it printed (at most 400 kB), giving up after a few seconds. */
-    static String run(long timeoutMs, String... cmd) {
+    public static String run(long timeoutMs, String... cmd) {
         final StringBuilder out = new StringBuilder();
         try {
             final Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();

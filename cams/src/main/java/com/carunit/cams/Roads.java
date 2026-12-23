@@ -8,6 +8,8 @@ import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +30,8 @@ final class Roads {
     static final int TERTIARY = 4;
     static final int MINOR = 5;
     static final int RESIDENTIAL = 6;
+    /** Service roads: beside a main road, into a shop, through a station. */
+    static final int SERVICE = 7;
 
     static final int ONEWAY = 1;
     static final int ONEWAY_BACK = 2;
@@ -49,6 +53,34 @@ final class Roads {
         int maxLat;
         int minLng;
         int maxLng;
+        boolean forward() {
+            return (flags & ONEWAY_BACK) == 0;
+        }
+
+        boolean backward() {
+            return (flags & ONEWAY) == 0;
+        }
+
+        boolean oneway() {
+            return (flags & (ONEWAY | ONEWAY_BACK)) != 0;
+        }
+    }
+
+    /** One place where a way passes through a point. */
+    static final class Node {
+        final Way way;
+        final int index;
+
+        Node(Way way, int index) {
+            this.way = way;
+            this.index = index;
+        }
+    }
+
+    /** The ways of one tile, and (for the detailed level) which of them meet at which points. */
+    private static final class Tile {
+        List<Way> ways = new ArrayList<>();
+        java.util.HashMap<Long, List<Node>> nodes;
     }
 
     static final class Match {
@@ -56,6 +88,9 @@ final class Roads {
         double dist;
         /** Direction of the matched segment as drawn (point k to k+1). */
         double bearing;
+        /** The matched segment, and where on it (0..1). */
+        int index;
+        double t;
         String key;
     }
 
@@ -73,9 +108,9 @@ final class Roads {
     private final Level[] levels;
     private final int[] nameOffsets;
     private final String[] names;
-    private final LinkedHashMap<Long, List<Way>> cache = new LinkedHashMap<Long, List<Way>>(64, 0.75f, true) {
+    private final LinkedHashMap<Long, Tile> cache = new LinkedHashMap<Long, Tile>(64, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, List<Way>> e) {
+        protected boolean removeEldestEntry(Map.Entry<Long, Tile> e) {
             return size() > 40;
         }
     };
@@ -172,7 +207,7 @@ final class Roads {
         if (r0 > r1 || c0 > c1) return;
         if ((long) (r1 - r0 + 1) * (c1 - c0 + 1) > 400) return;
         for (int r = r0; r <= r1; r++) {
-            for (int c = c0; c <= c1; c++) out.addAll(tile(level, r, c));
+            for (int c = c0; c <= c1; c++) out.addAll(tile(level, r, c).ways);
         }
     }
 
@@ -185,12 +220,45 @@ final class Roads {
         return (int) Math.min(Integer.MAX_VALUE, Math.ceil(rows) * Math.ceil(cols));
     }
 
-    private synchronized List<Way> tile(int level, int r, int c) {
+    /** Every way that passes through a point of the detailed level (a segment's end). */
+    List<Node> at(int lat, int lng) {
+        Level l = levels[levels.length - 1];
+        int r = Math.floorDiv(lat - l.minLat, l.tile);
+        int c = Math.floorDiv(lng - l.minLng, l.tile);
+        if (r < 0 || c < 0 || r >= l.rows || c >= l.cols) return Collections.emptyList();
+        Tile t = tile(levels.length - 1, r, c);
+        synchronized (t) {
+            if (t.nodes == null) index(t);
+            List<Node> n = t.nodes.get(point(lat, lng));
+            return n == null ? Collections.<Node>emptyList() : n;
+        }
+    }
+
+    private static long point(int lat, int lng) {
+        return ((long) lat << 32) ^ (lng & 0xFFFFFFFFL);
+    }
+
+    /** Works out the meeting points of a tile the first time the car is in it. */
+    private static void index(Tile t) {
+        java.util.HashMap<Long, List<Node>> all = new java.util.HashMap<>();
+        for (Way w : t.ways) {
+            for (int k = 0; k < w.lat.length; k++) {
+                long p = point(w.lat[k], w.lng[k]);
+                List<Node> n = all.get(p);
+                if (n == null) all.put(p, n = new ArrayList<>(2));
+                n.add(new Node(w, k));
+            }
+        }
+        t.nodes = all;
+    }
+
+    private synchronized Tile tile(int level, int r, int c) {
         Level l = levels[level];
         long key = ((long) level << 40) | ((long) r << 20) | c;
-        List<Way> ways = cache.get(key);
-        if (ways != null) return ways;
-        ways = new ArrayList<>();
+        Tile have = cache.get(key);
+        if (have != null) return have;
+        Tile tile = new Tile();
+        List<Way> ways = tile.ways;
         int idx = r * l.cols + c;
         long start = buf.getLong((int) (l.index + idx * 8L));
         long end = buf.getLong((int) (l.index + (idx + 1) * 8L));
@@ -230,14 +298,10 @@ final class Roads {
                 if (n >= 2) ways.add(w);
             }
         }
-        cache.put(key, ways);
-        return ways;
+        cache.put(key, tile);
+        return tile;
     }
 
-    /**
-     * The road under a point: the nearest segment within maxDist metres, preferring segments that
-     * run the way the car is heading and the road it was already on.
-     */
     /** The nearest point of every way within maxDist (one match per way), nearest first. */
     List<Match> candidates(double lat, double lng, double maxDist) {
         int level = levels.length - 1;
@@ -247,7 +311,12 @@ final class Roads {
         ways(level, lat - dLat, lng - dLng, lat + dLat, lng + dLng, ways);
         double[] seg = new double[3];
         List<Match> out = new ArrayList<>();
+        int pLat = (int) Math.round(lat * 1e6);
+        int pLng = (int) Math.round(lng * 1e6);
+        int padLat = (int) Math.ceil(dLat * 1e6);
+        int padLng = (int) Math.ceil(dLng * 1e6);
         for (Way w : ways) {
+            if (pLat < w.minLat - padLat || pLat > w.maxLat + padLat || pLng < w.minLng - padLng || pLng > w.maxLng + padLng) continue;
             Match m = null;
             for (int k = 0; k + 1 < w.lat.length; k++) {
                 Geo.toSegment(lat, lng, w.lat[k] / 1e6, w.lng[k] / 1e6, w.lat[k + 1] / 1e6, w.lng[k + 1] / 1e6, seg);
@@ -257,6 +326,8 @@ final class Roads {
                     m.way = w;
                     m.dist = seg[0];
                     m.bearing = seg[1];
+                    m.index = k;
+                    m.t = seg[2];
                 }
             }
             if (m != null) {
@@ -264,7 +335,7 @@ final class Roads {
                 out.add(m);
             }
         }
-        java.util.Collections.sort(out, new java.util.Comparator<Match>() {
+        Collections.sort(out, new Comparator<Match>() {
             @Override
             public int compare(Match a, Match b) {
                 return Double.compare(a.dist, b.dist);
@@ -278,47 +349,5 @@ final class Roads {
         if ((m.way.flags & ONEWAY) != 0) return (int) Math.round(m.bearing + 360) % 360;
         if ((m.way.flags & ONEWAY_BACK) != 0) return (int) Math.round(m.bearing + 180) % 360;
         return -1;
-    }
-
-    Match match(double lat, double lng, double heading, boolean useHeading, double maxDist, long preferId) {
-        int level = levels.length - 1;
-        double dLat = maxDist / Geo.M_PER_DEG;
-        double dLng = dLat / Math.max(0.2, Math.cos(Math.toRadians(lat)));
-        List<Way> ways = new ArrayList<>();
-        ways(level, lat - dLat, lng - dLng, lat + dLat, lng + dLng, ways);
-        int pLat = (int) Math.round(lat * 1e6);
-        int pLng = (int) Math.round(lng * 1e6);
-        int padLat = (int) Math.ceil(dLat * 1e6);
-        int padLng = (int) Math.ceil(dLng * 1e6);
-        double[] seg = new double[3];
-        Match best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (Way w : ways) {
-            if (pLat < w.minLat - padLat || pLat > w.maxLat + padLat || pLng < w.minLng - padLng || pLng > w.maxLng + padLng) continue;
-            for (int k = 0; k + 1 < w.lat.length; k++) {
-                Geo.toSegment(lat, lng, w.lat[k] / 1e6, w.lng[k] / 1e6, w.lat[k + 1] / 1e6, w.lng[k + 1] / 1e6, seg);
-                double d = seg[0];
-                if (d > maxDist) continue;
-                double score = d;
-                if (useHeading) {
-                    double diff;
-                    if ((w.flags & ONEWAY) != 0) diff = Geo.diff(seg[1], heading);
-                    else if ((w.flags & ONEWAY_BACK) != 0) diff = Geo.diff(seg[1] + 180, heading);
-                    else diff = Math.min(Geo.diff(seg[1], heading), Geo.diff(seg[1] + 180, heading));
-                    score += diff * 0.35;
-                    if (diff > 60) score += 25;
-                }
-                if (w.id == preferId) score -= 6;
-                if (score < bestScore) {
-                    bestScore = score;
-                    if (best == null) best = new Match();
-                    best.way = w;
-                    best.dist = d;
-                    best.bearing = seg[1];
-                }
-            }
-        }
-        if (best != null) best.key = key(best.way);
-        return best;
     }
 }

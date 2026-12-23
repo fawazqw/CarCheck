@@ -24,10 +24,10 @@ final class ScoreView extends View {
         arc.setStyle(Paint.Style.STROKE);
         arc.setStrokeCap(Paint.Cap.ROUND);
         big.setColor(Ui.TEXT);
-        big.setTypeface(Ui.BOLD);
+        big.setTypeface(Ui.face(Ui.W_BOLD));
         big.setTextAlign(Paint.Align.CENTER);
         small.setColor(Ui.TEXT2);
-        small.setTypeface(Ui.REGULAR);
+        small.setTypeface(Ui.face(Ui.W_REGULAR));
         small.setTextAlign(Paint.Align.CENTER);
     }
 

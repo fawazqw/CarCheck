@@ -1,5 +1,7 @@
 package com.carunit.cams;
 
+import com.carunit.shared.Events;
+import com.carunit.shared.Export;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
@@ -81,9 +83,9 @@ public class SetupActivity extends Activity {
     private String gpsText() {
         if (!Tracker.running) return "GPS: خدمة الموقع واقفة";
         long now = android.os.SystemClock.elapsedRealtime();
-        StringBuilder b = new StringBuilder("GPS: آخر قراءة قبل ").append(ago(now - Tracker.lastCallback));
-        if (Tracker.lastSpeed >= 0) b.append(" · سرعة المستقبل ").append(Math.round(Tracker.lastSpeed));
-        b.append(" · آخر حركة قبل ").append(Tracker.lastMove == 0 ? "—" : ago(now - Tracker.lastMove));
+        StringBuilder b = new StringBuilder("GPS: آخر قراءة قبل ").append(ago(now - Gps.lastCallback));
+        if (Gps.lastSpeed >= 0) b.append(" · سرعة المستقبل ").append(Math.round(Gps.lastSpeed));
+        b.append(" · آخر حركة قبل ").append(Gps.lastMove == 0 ? "—" : ago(now - Gps.lastMove));
         b.append("\nالتطبيق: سرعته ").append(Math.round(Core.get(this).live().kmh))
                 .append(" · المعالجة ").append(Core.lastStepMs).append(" مللي ثانية")
                 .append(" · عمر القراءة ").append(Core.lastFixAgeMs < 0 ? "—" : ago(Core.lastFixAgeMs));
@@ -92,7 +94,7 @@ public class SetupActivity extends Activity {
         Engine.Live l = core.live();
         int points = 0;
         if (l.roadKey != null) for (Site s : core.store.onRoad(l.roadKey)) if (s.road > 0) points++;
-        int waiting = core.store.needingRoad().size();
+        int waiting = core.store.waitingCount();
         b.append("\nالطريق: ").append(l.road == null || l.road.isEmpty() ? (l.roadKey == null ? "ما تعرّف عليه" : "بدون اسم") : l.road)
                 .append(" · الحد ").append(l.limit > 0 ? String.valueOf(l.limit) : "—")
                 .append(" · نقاط سرعة على الطريق ").append(points)
@@ -100,9 +102,9 @@ public class SetupActivity extends Activity {
         if (waiting > 0) b.append(" · مواقع تنتظر الربط ").append(waiting);
         OverlayHost h = OverlayHost.instance;
         b.append("\nالنوافذ: ").append(h == null ? "ما اشتغلت" : h.viaAccessibility ? "من إمكانية الوصول" : "فوق التطبيقات");
-        if (Tracker.restarts > 0) {
-            b.append("\nأعدت تشغيل GPS ").append(Tracker.restarts).append(" مرة، آخرها قبل ")
-                    .append(ago(now - Tracker.lastRestart)).append(" (").append(Tracker.lastWhy).append(")");
+        if (Gps.restarts > 0) {
+            b.append("\nأعدت تشغيل GPS ").append(Gps.restarts).append(" مرة، آخرها قبل ")
+                    .append(ago(now - Gps.lastRestart)).append(" (").append(Gps.lastWhy).append(")");
         }
         return b.toString();
     }

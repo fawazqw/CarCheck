@@ -114,7 +114,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
             @Override
             public void onClick(View v) {
                 Engine.Live l = core.live();
-                if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
+                if (!Core.fresh(l, 15_000L)) {
                     Screen.toast(DriveActivity.this, "ما فيه إشارة GPS الحين");
                     return;
                 }
@@ -127,7 +127,7 @@ public class DriveActivity extends Activity implements Core.Watcher {
             @Override
             public void onClick(View v) {
                 Engine.Live l = core.live();
-                if (!l.hasFix || System.currentTimeMillis() - l.time > 15_000L) {
+                if (!Core.fresh(l, 15_000L)) {
                     Screen.toast(DriveActivity.this, "ما فيه إشارة GPS الحين");
                     return;
                 }
