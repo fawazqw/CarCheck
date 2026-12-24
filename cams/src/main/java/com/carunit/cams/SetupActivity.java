@@ -223,7 +223,16 @@ public class SetupActivity extends Activity {
                         Screen.toast(SetupActivity.this, "انسخت الأمر");
                     }
                 }, true), lp());
-        if (!ok) return;
+        if (!ok) {
+            steps.addView(step("وين أكتب الأمر؟", "يفتح لك وضع المهندس مباشرة. ادخل Debug & Log ثم ADB shell، الصق الأمر واضغط Start. لا تضغط شي ثاني فيه.",
+                    false, "افتحه", new Runnable() {
+                        @Override
+                        public void run() {
+                            doors();
+                        }
+                    }, true), lp());
+            return;
+        }
         steps.addView(step("سجل أعطال النظام (للتشخيص)", "فعّل «الوصول لبيانات الاستخدام» لـ«الكاميرات»، عشان يقرا سبب آخر تعطل مسجّله النظام نفسه.",
                 SysLog.usage(this), "تفعيل", new Runnable() {
                     @Override
@@ -287,6 +296,38 @@ public class SetupActivity extends Activity {
             } catch (Throwable t2) {
                 return false;
             }
+        }
+    }
+
+    /** The unit's engineer mode; when it offers more than one screen, he chooses. */
+    private void doors() {
+        final java.util.List<Doors.Door> all = Doors.find(this, false);
+        Events.add(this, "شاشات المسجل الداخلية: " + Doors.report(this));
+        if (all.isEmpty()) {
+            Screen.toast(this, "المسجل ما يسمح بفتحه من هنا. صدّر السجل وأرسله.");
+            return;
+        }
+        if (all.size() == 1) {
+            enter(all.get(0));
+            return;
+        }
+        String[] names = new String[all.size()];
+        for (int i = 0; i < names.length; i++) names[i] = all.get(i).label;
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle("اختر الأول، وإذا ما نفع جرّب اللي بعده")
+                .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        enter(all.get(which));
+                    }
+                }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private void enter(Doors.Door d) {
+        try {
+            startActivity(new Intent().setComponent(d.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) {
+            Events.add(this, "ما انفتحت " + d.name.flattenToShortString() + ": " + t);
+            Screen.toast(this, "ما انفتحت هذي، جرّب غيرها");
         }
     }
 

@@ -234,7 +234,8 @@ final class SysLog {
     /** Puts what came in on the disk every ten seconds, so it is there if the power goes. */
     private static final class Flusher implements Runnable {
         private final Context c;
-        private boolean records = true;
+        /** Looks at the system's records done: right away, a little later, and once all is up. */
+        private int looks;
 
         Flusher(Context c) {
             this.c = c;
@@ -247,9 +248,11 @@ final class SysLog {
                 while (true) {
                     Thread.sleep(10_000L);
                     flush(c);
-                    // The system files its records a little after it starts.
-                    if (records && SystemClock.elapsedRealtime() > 90_000L) {
-                        records = false;
+                    // The system files them a little after it starts, under a clock months back, and
+                    // may throw them away as too old once it finds the time: so the first look is early.
+                    long up = SystemClock.elapsedRealtime();
+                    if (looks == 0 || looks == 1 && up > 50_000L || looks == 2 && up > 100_000L) {
+                        looks++;
                         try {
                             records(c);
                         } catch (Throwable t) {

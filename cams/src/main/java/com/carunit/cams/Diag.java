@@ -15,6 +15,7 @@ final class Diag {
         Report.line(b, "GPS restarts", Gps.restarts + (Gps.restarts > 0
                 ? " · last " + Report.ago(Gps.lastRestart) + " (" + Gps.lastWhy + ")" : ""));
         Report.line(b, "the unit's log", SysLog.state(c));
+        Report.line(b, "the unit's service screens", Doors.report(c));
         Report.line(b, "satellites", Gps.sky() + " · accuracy " + (Gps.lastAccuracy < 0 ? "—" : Math.round(Gps.lastAccuracy) + " m")
                 + " · receiver lines " + Gps.nmeaState + (Gps.fromNmea ? " (used for the position)" : "")
                 + (Gps.searchingSince == 0 ? "" : " · searching for " + Report.ago(Gps.searchingSince).replace(" ago", "")));

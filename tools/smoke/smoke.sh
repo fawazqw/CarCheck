@@ -320,6 +320,12 @@ adb shell head -c 700 /data/data/$PKG/files/tracks.txt 2> /dev/null; echo
 adb shell grep -c . /data/data/$PKG/files/tracks.txt 2> /dev/null
 
 step "The unit's own log, with the permission a command gives"
+adb shell am start -n $PKG/.SetupActivity > /dev/null 2>&1
+sleep 3
+for k in 1 2; do adb shell input swipe 960 620 960 140 400; sleep 1; done
+shot setup-no-log
+tap "افتحه" && shot setup-doors
+adb shell cat /data/data/$PKG/files/events.txt 2> /dev/null | grep "شاشات المسجل" | tail -1
 adb shell pm grant $PKG android.permission.READ_LOGS
 adb shell appops set $PKG GET_USAGE_STATS allow
 sleep 4
