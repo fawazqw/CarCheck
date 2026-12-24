@@ -617,6 +617,16 @@ final class Engine {
     }
 
     /** A camera right beside the car, watching its way, that gave no alert: worth knowing. */
+    /** The camera beside it (the other direction's, on the same spot) was just alerted: nothing was missed. */
+    private boolean twin(Site s, long now, Sites sites) {
+        for (Site o : sites.near(s.lat, s.lng, 60)) {
+            if (o.id.equals(s.id)) continue;
+            Long a = alertedAt.get(o.id);
+            if (cur != null && cur.id.equals(o.id) || a != null && now - a < 60_000L) return true;
+        }
+        return false;
+    }
+
     private void passedUnalerted(double lat, double lng, float kmh, long now, Sites sites, Config cfg) {
         for (Site s : sites.near(lat, lng, 40)) {
             if (!usable(s, cfg)) continue;
@@ -626,7 +636,7 @@ final class Engine {
             int wb = s.watchBearing();
             if (wb >= 0 && Geo.diff(heading, wb) > 60) continue;
             double d = Geo.dist(lat, lng, s.lat, s.lng);
-            if (d > 30) continue;
+            if (d > 30 || twin(s, now, sites)) continue;
             note("miss " + s.id, now, "مريت جنب " + Site.typeName(s.type) + " " + s.id + " (" + Math.round(d) + " م) بدون تنبيه · سرعتك "
                     + Math.round(kmh) + " · طريقك " + where());
         }

@@ -255,10 +255,12 @@ final class Gps implements LocationListener {
         long now = SystemClock.elapsedRealtime();
         // The system's own readings come first; these only fill in when it gives none.
         if (now - lastSystemFix < 3500L || now - startedAt < 5000L) return;
+        // Just found its first satellites: such a position can be a street away and its speed made up.
+        if (nmea.hdop > 4 && !fromNmea && now - startedAt < 60_000L) return;
         Location l = new Location("nmea");
         l.setLatitude(nmea.lat);
         l.setLongitude(nmea.lng);
-        if (nmea.speed >= 0) l.setSpeed(nmea.speed);
+        if (nmea.speed >= 0 && nmea.hdop <= 4) l.setSpeed(nmea.speed);
         if (nmea.bearing >= 0) l.setBearing(nmea.bearing);
         l.setAccuracy(nmea.hdop > 0 ? Math.max(3f, Math.min(40f, nmea.hdop * 5f)) : 10f);
         l.setTime(System.currentTimeMillis());

@@ -64,6 +64,29 @@ final class DimHost implements Panel.Host {
             applyDim();
         }
     };
+    /**
+     * Notes which camera the unit's own reverse screen opens, without opening any: it is the one to
+     * show on the button, and the diary then says what reverse really does on this unit.
+     */
+    private final android.hardware.camera2.CameraManager.AvailabilityCallback cameras =
+            new android.hardware.camera2.CameraManager.AvailabilityCallback() {
+                private final java.util.Map<String, Long> busy = new java.util.HashMap<>();
+
+                @Override
+                public void onCameraUnavailable(String id) {
+                    if (rearShown || busy.containsKey(id)) return;
+                    busy.put(id, android.os.SystemClock.elapsedRealtime());
+                    Store.setUnitCamera(ctx, id);
+                    com.carunit.shared.Events.add(ctx, "المسجل فتح كاميرا " + id + " (ريوس أو تطبيق ثاني)");
+                }
+
+                @Override
+                public void onCameraAvailable(String id) {
+                    Long at = busy.remove(id);
+                    if (at != null) com.carunit.shared.Events.add(ctx, "المسجل قفل كاميرا " + id + " بعد "
+                            + (android.os.SystemClock.elapsedRealtime() - at) / 1000 + " ث");
+                }
+            };
     private final android.content.BroadcastReceiver rearReceiver = new android.content.BroadcastReceiver() {
         @Override
         public void onReceive(Context c, android.content.Intent i) {
@@ -144,6 +167,11 @@ final class DimHost implements Panel.Host {
         }
         if (Store.handleOn(ctx)) showHandle(true);
         try {
+            ((android.hardware.camera2.CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE)).registerAvailabilityCallback(cameras, handler);
+        } catch (Throwable ignored) {
+            // only the note is missing
+        }
+        try {
             ctx.registerReceiver(rearReceiver, new android.content.IntentFilter(RearCamActivity.SHOWN), CamCard.PERMISSION, handler);
         } catch (Throwable ignored) {
             // the rear camera only stays as dark as the rest
@@ -182,6 +210,11 @@ final class DimHost implements Panel.Host {
 
     private void cleanup() {
         handler.removeCallbacksAndMessages(null);
+        try {
+            ((android.hardware.camera2.CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE)).unregisterAvailabilityCallback(cameras);
+        } catch (Throwable ignored) {
+            // not registered
+        }
         try {
             ctx.unregisterReceiver(rearReceiver);
         } catch (Throwable ignored) {
@@ -268,8 +301,14 @@ final class DimHost implements Panel.Host {
     }
 
     static void openRear(Context c) {
+        // Before the camera opens, so that it is not taken for the unit's own reverse screen.
+        if (instance != null) {
+            instance.rearShown = true;
+            instance.handler.removeCallbacks(instance.rearGone);
+            instance.handler.postDelayed(instance.rearGone, 130_000L);
+        }
         try {
-            c.startActivity(new android.content.Intent(c, RearCamActivity.class)
+            c.startActivity(new android.content.Intent(c, RearCamActivity.class).putExtra("first", Store.unitCamera(c))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION));
         } catch (Throwable t) {
             com.carunit.shared.Events.add(c, "ما قدرت أفتح شاشة الكاميرا الخلفية: " + t);

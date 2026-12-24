@@ -47,26 +47,31 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
     private static final int REQUEST = 31;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private HandlerThread thread;
+    /** The camera's own thread: opening and closing may take seconds there. */
     private Handler camera;
     private TextureView view;
     private TextView message;
     private View otherButton;
     private CameraManager manager;
     private String[] ids = {};
+    /** Which of them now, how many had their turn, and how many times all of them did. */
+    private int at;
+    private int tried;
+    private int round;
     private String id;
-    private CameraDevice device;
-    private CameraCaptureSession session;
-    private Surface surface;
-    @SuppressWarnings("deprecation")
-    private android.hardware.Camera old;
+    /** Changed on the camera's thread only. */
+    private volatile Opened device;
+    /** Counts openings, so a late word from an earlier one is not taken for this one's. */
+    private volatile int turns;
+    private boolean running;
     private Size size = new Size(1280, 720);
     private int sensor;
     private boolean showing;
-    private int opening;
     private int frames;
-    private long openedAt;
-    private boolean told;
+    /** When the opening itself began: closing the one before it may take seconds. 0 until then. */
+    private volatile long openedAt;
+    /** This opening has shown a picture. */
+    private boolean seen;
     private Reverse reverse;
     /** Screens of ours in this process: it ends with the last one. */
     private static int alive;
@@ -84,6 +89,9 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         manager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        HandlerThread thread = new HandlerThread("rear");
+        thread.start();
+        camera = new Handler(thread.getLooper());
         setContentView(build());
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Manifest.permission.CAMERA}, REQUEST);
@@ -121,7 +129,7 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         otherButton = button("كاميرا ثانية", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                next();
+                if (running && ids.length > 1) step(false);
             }
         });
         otherButton.setVisibility(View.GONE);
@@ -136,7 +144,7 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         side.addView(button("لف الصورة", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Store.setRearTurn(RearCamActivity.this, (Store.rearTurn(RearCamActivity.this) + 1) % 4);
+                Store.setRearTurn(RearCamActivity.this, (turned() + 1) % 4);
                 shape();
             }
         }), lp(10));
@@ -212,7 +220,7 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
             public void run() {
                 if (alive == 0) android.os.Process.killProcess(android.os.Process.myPid());
             }
-        }, 1500);
+        }, 600);
     }
 
     private final Runnable enough = new Runnable() {
@@ -239,89 +247,148 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
 
     // ---------------------------------------------------------------- the camera
 
+    /** Opens the camera to try now. Everything that can block is done on the camera's own thread, in order. */
     private void open() {
-        if (!showing || !view.isAvailable() || device != null || old != null || opening != 0) return;
+        if (!showing || !view.isAvailable() || running) return;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
-        try {
-            ids = manager.getCameraIdList();
-        } catch (Throwable t) {
-            ids = new String[0];
-        }
+        if (ids.length == 0) list();
         if (ids.length == 0) {
             Events.add(this, "الكاميرا الخلفية: المسجل ما يعطي التطبيقات أي كاميرا");
             say("المسجل ما يعطي التطبيقات صورة الكاميرا.\nصدّر السجل وأرسله، وأدوّر لها طريقة ثانية.");
             return;
         }
         otherButton.setVisibility(ids.length > 1 ? View.VISIBLE : View.GONE);
-        id = Store.rearId(this);
-        boolean known = false;
-        for (String x : ids) known |= x.equals(id);
-        if (!known) id = ids[0];
+        id = ids[at];
+        running = true;
         frames = 0;
-        told = false;
-        openedAt = android.os.SystemClock.elapsedRealtime();
-        say("أفتح الكاميرا…");
-        thread = new HandlerThread("rear");
-        thread.start();
-        camera = new Handler(thread.getLooper());
+        seen = false;
+        openedAt = 0;
+        if (round == 0) say(ids.length == 1 ? "أفتح الكاميرا…" : "أدوّر الصورة: كاميرا " + (tried + 1) + " من " + ids.length + "…");
         final int turn = ++turns;
-        opening = turn;
+        final String which = id;
         try {
-            CameraCharacteristics ch = manager.getCameraCharacteristics(id);
+            CameraCharacteristics ch = manager.getCameraCharacteristics(which);
             Integer so = ch.get(CameraCharacteristics.SENSOR_ORIENTATION);
             sensor = so == null ? 0 : so;
             size = best(ch);
-            manager.openCamera(id, new CameraDevice.StateCallback() {
-                @Override
-                public void onOpened(final CameraDevice d) {
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!showing || opening != turn) {
-                                d.close();
-                                return;
-                            }
-                            opening = 0;
-                            device = d;
-                            start();
-                        }
-                    });
-                }
-
-                @Override
-                public void onDisconnected(final CameraDevice d) {
-                    d.close();
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!showing || turns != turn) return;
-                            // Something stronger took it: the unit's reverse screen.
-                            Events.add(RearCamActivity.this, "الكاميرا الخلفية: أخذها تطبيق ثاني (شاشة الريوس غالبًا)");
-                            finish();
-                        }
-                    });
-                }
-
-                @Override
-                public void onError(final CameraDevice d, final int error) {
-                    d.close();
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (showing && turns == turn) failed("خطأ " + error);
-                        }
-                    });
-                }
-            }, camera);
         } catch (Throwable t) {
-            failed(t.getClass().getSimpleName() + " " + t.getMessage());
+            sensor = 0;
+            size = new Size(1280, 720);
         }
-        main.removeCallbacks(look);
-        main.postDelayed(look, 1500);
+        final Size want = size;
+        final SurfaceTexture st = view.getSurfaceTexture();
         shape();
+        main.removeCallbacks(look);
+        main.postDelayed(look, 800);
+        camera.post(new Runnable() {
+            @Override
+            public void run() {
+                if (turns != turn) return;
+                openedAt = android.os.SystemClock.elapsedRealtime();
+                try {
+                    st.setDefaultBufferSize(want.getWidth(), want.getHeight());
+                    manager.openCamera(which, new Opened(turn, new Surface(st)), camera);
+                } catch (Throwable t) {
+                    nothing(turn, t.getClass().getSimpleName() + " " + t.getMessage());
+                }
+            }
+        });
     }
 
-    private int turns;
+    /** The cameras in the order to try: the one that gave a picture, the one the unit itself opened, the rest. */
+    private void list() {
+        try {
+            ids = manager.getCameraIdList();
+        } catch (Throwable t) {
+            ids = new String[0];
+        }
+        String[] first = {getIntent().getStringExtra("first"), Store.rearGood(this)};
+        for (String f : first) {
+            for (int i = 1; i < ids.length; i++) {
+                if (!ids[i].equals(f)) continue;
+                System.arraycopy(ids, 0, ids, 1, i);
+                ids[0] = f;
+                break;
+            }
+        }
+        at = 0;
+    }
+
+    /** One opened camera, on the camera's thread. */
+    private final class Opened extends CameraDevice.StateCallback {
+        private final int turn;
+        private final Surface surface;
+        private CameraDevice mine;
+
+        Opened(int turn, Surface surface) {
+            this.turn = turn;
+            this.surface = surface;
+        }
+
+        @Override
+        public void onOpened(CameraDevice d) {
+            mine = d;
+            if (turns != turn) {
+                shut();
+                return;
+            }
+            device = this;
+            try {
+                final CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                b.addTarget(surface);
+                d.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
+                    @Override
+                    public void onConfigured(CameraCaptureSession s) {
+                        try {
+                            if (turns == turn) s.setRepeatingRequest(b.build(), null, camera);
+                        } catch (Throwable t) {
+                            nothing(turn, "ما بدأت: " + t.getMessage());
+                        }
+                    }
+
+                    @Override
+                    public void onConfigureFailed(CameraCaptureSession s) {
+                        nothing(turn, "ما قبلت المقاس " + size);
+                    }
+                }, camera);
+            } catch (Throwable t) {
+                nothing(turn, t.getClass().getSimpleName() + " " + t.getMessage());
+            }
+        }
+
+        @Override
+        public void onDisconnected(CameraDevice d) {
+            mine = d;
+            shut();
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!showing || turns != turn) return;
+                    // Something stronger took it: the unit's reverse screen.
+                    Events.add(RearCamActivity.this, "الكاميرا الخلفية: كاميرا " + id + " أخذها تطبيق ثاني (شاشة الريوس غالبًا)");
+                    finish();
+                }
+            });
+        }
+
+        @Override
+        public void onError(CameraDevice d, int error) {
+            mine = d;
+            shut();
+            nothing(turn, "خطأ " + error);
+        }
+
+        void shut() {
+            if (device == this) device = null;
+            try {
+                if (mine != null) mine.close();
+            } catch (Throwable ignored) {
+                // already closed
+            }
+            mine = null;
+            surface.release();
+        }
+    }
 
     private static Size best(CameraCharacteristics ch) {
         StreamConfigurationMap map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
@@ -336,138 +403,72 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         return best == null ? new Size(1280, 720) : best;
     }
 
-    private void start() {
-        try {
-            SurfaceTexture st = view.getSurfaceTexture();
-            if (st == null) return;
-            st.setDefaultBufferSize(size.getWidth(), size.getHeight());
-            surface = new Surface(st);
-            final CameraDevice d = device;
-            final CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            b.addTarget(surface);
-            d.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
-                @Override
-                public void onConfigured(CameraCaptureSession s) {
-                    try {
-                        if (device != d) return;
-                        session = s;
-                        s.setRepeatingRequest(b.build(), null, camera);
-                    } catch (Throwable t) {
-                        later("ما بدأت الصورة: " + t.getMessage());
-                    }
+    /** From any thread: this camera gives no picture. The next one gets its turn. */
+    private void nothing(final int turn, final String why) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!showing || turns != turn || !running) return;
+                if (round == 0) {
+                    Events.add(RearCamActivity.this, "الكاميرا الخلفية: كاميرا " + id + " بدون صورة · " + size + " · "
+                            + (frames == 0 ? "ولا إطار" : "لون واحد (" + frames + " إطار)") + " · " + why);
                 }
-
-                @Override
-                public void onConfigureFailed(CameraCaptureSession s) {
-                    later("ما قبلت المقاس " + size);
-                }
-
-                private void later(final String why) {
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (showing && device == d) failed(why);
-                        }
-                    });
-                }
-            }, camera);
-        } catch (Throwable t) {
-            failed(t.getClass().getSimpleName() + " " + t.getMessage());
-        }
-    }
-
-    /** The newer way didn't work: the older one, which some units answer better. */
-    @SuppressWarnings("deprecation")
-    private void failed(String why) {
-        if (old != null) return;
-        close();
-        Events.add(this, "الكاميرا الخلفية: الطريقة الأولى ما نفعت (كاميرا " + id + " · " + why + ")، أجرب الثانية");
-        if (!showing) return;
-        try {
-            int n = 0;
-            for (int i = 0; i < ids.length; i++) if (ids[i].equals(id)) n = i;
-            old = android.hardware.Camera.open(n);
-            android.hardware.Camera.Size s = old.getParameters().getPreviewSize();
-            size = new Size(s.width, s.height);
-            // This way hands over the picture as it is.
-            sensor = 0;
-            old.setPreviewTexture(view.getSurfaceTexture());
-            old.startPreview();
-            shape();
-            main.removeCallbacks(look);
-            main.postDelayed(look, 1500);
-        } catch (Throwable t) {
-            close();
-            Events.add(this, "الكاميرا الخلفية: ما انفتحت (" + t + ")");
-            say("ما قدرت أفتح الكاميرا.\nصدّر السجل وأرسله، وأدوّر لها طريقة ثانية.");
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private void close() {
-        opening = 0;
-        turns++;
-        try {
-            if (session != null) session.close();
-        } catch (Throwable ignored) {
-            // already closed
-        }
-        session = null;
-        try {
-            if (device != null) device.close();
-        } catch (Throwable ignored) {
-            // already closed
-        }
-        device = null;
-        if (surface != null) surface.release();
-        surface = null;
-        if (old != null) {
-            try {
-                old.stopPreview();
-                old.release();
-            } catch (Throwable ignored) {
-                // already released
+                step(true);
             }
-        }
-        old = null;
-        if (thread != null) thread.quitSafely();
-        thread = null;
+        });
     }
 
-    private void next() {
-        if (ids.length < 2) return;
-        int at = 0;
-        for (int i = 0; i < ids.length; i++) if (ids[i].equals(id)) at = i;
-        Store.setRearId(this, ids[(at + 1) % ids.length]);
+    /** On to the next camera; after the last one it says so and goes on trying, in case reverse gives it power. */
+    private void step(boolean itself) {
         close();
-        open();
+        at = (at + 1) % ids.length;
+        if (itself && ++tried >= ids.length) {
+            tried = 0;
+            if (round++ == 0) Events.add(this, "الكاميرا الخلفية: ولا كاميرا من " + ids.length + " أعطت صورة");
+            say("ولا كاميرا من " + ids.length + " أعطت صورة.\nالأغلب إن كهرب الكاميرا يجي من الريوس بس.\n\n"
+                    + "للتأكد وأنت واقف: دوس الفرامل، وحط ريوس والشاشة هذي مفتوحة.");
+        }
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                open();
+            }
+        }, 250);
+    }
+
+    /** Lets the camera go. Never waits for it here: a camera without a signal takes seconds to close. */
+    private void close() {
+        turns++;
+        running = false;
+        main.removeCallbacks(look);
+        camera.post(new Runnable() {
+            @Override
+            public void run() {
+                if (device != null) device.shut();
+            }
+        });
     }
 
     // ---------------------------------------------------------------- is there a picture
 
-    /** No picture, or one even colour: most often the camera only has power in reverse. */
+    /** Looks at the picture itself: a camera without power gives nothing, or one even colour. */
     private final Runnable look = new Runnable() {
         @Override
         public void run() {
-            if (!showing || (device == null && old == null && opening == 0)) return;
-            main.postDelayed(this, 1000);
-            long open = android.os.SystemClock.elapsedRealtime() - openedAt;
-            boolean flat = frames == 0 || even();
-            if (!flat) {
+            if (!showing || !running) return;
+            main.postDelayed(this, 700);
+            long open = openedAt == 0 ? 0 : android.os.SystemClock.elapsedRealtime() - openedAt;
+            if (frames > 0 && !even()) {
                 say("");
-                if (!told) {
-                    told = true;
-                    Events.add(RearCamActivity.this, "الكاميرا الخلفية: فيه صورة · كاميرا " + id + " من " + ids.length + " · " + size + " · دوران " + sensor
-                            + (old != null ? " · الطريقة الثانية" : "") + " · يسمع الريوس " + (reverse != null ? "نعم" : "لا") + " · بعد " + open / 1000 + " ث");
-                }
-            } else if (open > 5000) {
-                say(frames == 0 ? "ما وصلت صورة من الكاميرا.\nالأغلب إن كهربها يجي من الريوس بس."
-                        : "الكاميرا فاضية.\nالأغلب إن كهربها يجي من الريوس بس.");
-                if (!told) {
-                    told = true;
-                    Events.add(RearCamActivity.this, "الكاميرا الخلفية: ما فيه صورة · كاميرا " + id + " من " + ids.length + " · " + size
-                            + (frames == 0 ? " · ولا إطار" : " · لون واحد"));
-                }
+                if (seen) return;
+                seen = true;
+                tried = 0;
+                round = 0;
+                Store.setRearGood(RearCamActivity.this, id);
+                Events.add(RearCamActivity.this, "الكاميرا الخلفية: فيه صورة · كاميرا " + id + " من " + ids.length + " · " + size + " · دوران " + sensor
+                        + " · بعد " + open / 100 / 10f + " ث");
+            } else if (!seen && open > 4500) {
+                nothing(turns, "بعد " + open / 1000 + " ث");
             }
         }
     };
@@ -498,6 +499,15 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         U.show(message, !s.isEmpty());
     }
 
+    /**
+     * Quarter turns to add. The unit describes its camera input as a phone's sensor, a quarter turn
+     * off, though the picture of a car camera comes upright: until he chooses, that turn is undone.
+     */
+    private int turned() {
+        int t = Store.rearTurn(this);
+        return t >= 0 ? t : ((360 - sensor) / 90) % 4;
+    }
+
     /** Fits the picture: its own shape or the whole screen, turned and mirrored as chosen. */
     private void shape() {
         float w = view.getWidth();
@@ -506,7 +516,7 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         boolean lying = sensor % 180 == 0;
         float pw = lying ? size.getWidth() : size.getHeight();
         float ph = lying ? size.getHeight() : size.getWidth();
-        int turn = Store.rearTurn(this) * 90;
+        int turn = turned() * 90;
         boolean side = turn % 180 != 0;
         // The picture's box after turning.
         float bw = side ? ph : pw;

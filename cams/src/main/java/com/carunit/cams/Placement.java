@@ -24,6 +24,8 @@ final class Placement {
         int dir;
         double travel;
         double score;
+        /** The road that runs along a bigger one for its shops and turns. */
+        boolean beside;
     }
 
     static Placement of(Roads roads, Site s) {
@@ -41,7 +43,8 @@ final class Placement {
                 o.m = m;
                 o.dir = dir;
                 o.travel = (m.bearing + (dir > 0 ? 0 : 180)) % 360;
-                o.score = m.dist + standing(m.way, s);
+                o.beside = beside(m, near);
+                o.score = m.dist + standing(m.way, s) + (o.beside ? speed(s) >= 100 ? 25 : speed(s) >= 80 ? 10 : 0 : 0);
                 if (p.bearing >= 0 && Geo.diff(o.travel, p.bearing) > 60) o.score += 200;
                 all.add(o);
             }
@@ -68,7 +71,7 @@ final class Placement {
                     // The next piece of the same road, where the map cuts it beside the camera; or two
                     // big roads side by side with the camera between them, when it could be either's.
                     in = sameRoad && o.m.dist <= best.m.dist + 12
-                            || o.score <= best.score + EITHER && o.m.way.cls <= Roads.SECONDARY && best.m.way.cls <= Roads.SECONDARY;
+                            || o.score <= best.score + EITHER && (!o.beside || best.beside) && o.m.way.cls <= Roads.SECONDARY && best.m.way.cls <= Roads.SECONDARY;
                 } else if (turn >= 140) {
                     // The other direction: written as both ways, a two-way road, or a camera between the two sides.
                     boolean sameWay = o.m.way.id == best.m.way.id && !best.m.way.oneway();
@@ -97,9 +100,26 @@ final class Placement {
         return p;
     }
 
+    private static int speed(Site s) {
+        return s.road > 0 ? s.road : s.type == Site.LIMIT ? 0 : 80;
+    }
+
+    /**
+     * A one-way road without a name, close beside a named one of a bigger class that goes the same
+     * way: its frontage road, whatever class the map gives it. A driver on it is not on the camera's road.
+     */
+    private static boolean beside(Roads.Match m, List<Roads.Match> near) {
+        if (m.way.name >= 0 || !m.way.oneway() || (m.way.flags & Roads.LINK) != 0) return false;
+        for (Roads.Match o : near) {
+            if (o.way.name >= 0 && o.way.oneway() && o.way.cls < m.way.cls && o.dist <= 45
+                    && Geo.diff(Roads.travel(o), Roads.travel(m)) <= 25) return true;
+        }
+        return false;
+    }
+
     /** Metres added to a road that is an unlikely one for this camera (by the camera's road speed). */
     private static double standing(Roads.Way w, Site s) {
-        int speed = s.road > 0 ? s.road : s.type == Site.LIMIT ? 0 : 80;
+        int speed = speed(s);
         double add;
         switch (w.cls) {
             case Roads.SERVICE:

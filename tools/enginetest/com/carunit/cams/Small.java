@@ -44,6 +44,9 @@ public class Small {
         n = 0;
         for (int i = 0; i < 50; i++) if (f.take(line("I", "GnssHal", "tick " + i), 20_000 + i) != null) n++;
         ok("while searching eight: " + n, n == 8);
+        ok("the unit's noise dropped", f.take(line("E", "PowerHintCallback", "sceneId: 0 is invalid"), 40_000) == null
+                && f.take(line("E", "GNSSMGT", "__ring_buffer_get: ringbuffer has not enough data to get!"), 40_000) == null
+                && f.take(line("E", "GNSSMGT", "gps_power_Statusync: idle off fail, tried [1] times"), 40_000) != null);
         ok("not a log line", f.take("--------- beginning of main", 0) == null && f.take("", 0) == null && f.take(null, 0) == null
                 && f.take("12-22 11:52:08.123  1234  5678 W", 0) == null && f.take("12-22 11:52:08.123  1234  5678 W Tag without colon", 0) == null);
     }

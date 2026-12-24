@@ -63,6 +63,9 @@ final class LogFilter {
 
     /** How many lines of this tag to keep in ten seconds, 0 for none. */
     private int limit(String tag, String text, char level) {
+        // What this unit says every second about nothing.
+        if (tag.equals("powerhintcallback") || text.startsWith("svid:") || text.contains("ring_buffer_get")
+                || text.contains("modem info is invalid") || text.contains("gps_getPowerResponse")) return 0;
         if (CRASH.contains(" " + tag + " ")) return 60;
         String low = text.toLowerCase(Locale.US);
         if (tag.equals("activitymanager") || tag.equals("activitytaskmanager") || tag.equals("process")) {
@@ -70,6 +73,7 @@ final class LogFilter {
         }
         if (has(tag, GPS)) {
             if (text.contains("$G") || text.contains("$B") || low.contains("latitude")) return 0;
+            if (!searching && (text.contains("reportLocation") || text.startsWith("incoming location"))) return 0;
             return searching ? 8 : level == 'I' ? 1 : 3;
         }
         if (has(tag, POWER)) return level == 'I' ? 4 : 8;
