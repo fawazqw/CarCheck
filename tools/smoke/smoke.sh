@@ -9,6 +9,7 @@ OUT="${SMOKE_OUT:-$PWD/smoke-out}"
 HOME_APK="${HOME_APK:-$PWD/CarHome.apk}"
 CAMS_APK="${CAMS_APK:-$PWD/CarCams.apk}"
 CHECK_APK="${CHECK_APK:-$PWD/CarCheck.apk}"
+FAKE_APK="${FAKE_APK:-$PWD/FakeUnit.apk}"
 PKG=com.carunit.cams
 mkdir -p "$OUT"
 n=0
@@ -307,6 +308,24 @@ shot rear-back-to-app
 adb shell ps -A 2> /dev/null | grep "carunit.home"
 adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | grep "الخلفية" | tail -6
 
+step "The unit maker's own service (a stand-in for it): reverse closes the rear camera, and it waits for a picture"
+adb install -r "$FAKE_APK"
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+tap "الكاميرا الخلفية" && sleep 4
+adb shell am broadcast -a com.syu.ms.TEST --ei reverse 1 > /dev/null 2>&1
+sleep 3
+shot rear-gone-in-reverse
+adb shell am start -n com.carunit.home/.RearCamActivity --ei blank 16 2>&1 | tail -1
+sleep 9
+shot rear-waiting
+sleep 11
+shot rear-picture-came
+tap "إغلاق"
+sleep 2
+adb shell cat /data/data/com.carunit.home/files/events.txt 2> /dev/null | grep "الخلفية" | tail -6
+adb logcat -d -s FakeUnit 2> /dev/null | tail -20
+
 step "«Something happened now»: the mark in both diaries and the drive around it"
 adb shell input tap 40 360
 sleep 2
@@ -464,6 +483,9 @@ if [ -n "$rf" ]; then
     adb shell cat "/sdcard/Download/CarUnit/$rf" > "$OUT/report.txt" 2> /dev/null
     echo "report $rf: $(wc -c < "$OUT/report.txt") bytes, $(wc -l < "$OUT/report.txt") lines"
     grep -n "^## \|^=== \|^(not installed\|^(couldn't" "$OUT/report.txt" | head -60
+    echo "--- what the maker's service said (expect 0:12, 0:50, 7:27, 7:1000), its apps, the firmware"
+    grep -E "^(0|7):[0-9]+ = |^com\.syu|^trouble" "$OUT/report.txt" | head
+    grep -A6 "the unit's firmware" "$OUT/report.txt" | head -8
 else
     echo "NO REPORT IN DOWNLOADS"
 fi

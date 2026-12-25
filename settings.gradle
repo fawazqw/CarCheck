@@ -14,3 +14,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "CarCheck"
 include ':shared', ':app', ':home', ':cams'
+
+// Only for the test on the emulator: stands in for the unit maker's own service. Never released.
+include ':fakeunit'
+project(':fakeunit').projectDir = file('tools/fakeunit')

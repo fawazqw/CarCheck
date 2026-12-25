@@ -21,8 +21,8 @@ final class LogFilter {
     private static final String CRASH = " androidruntime debug tombstoned lowmemorykiller lmkd ";
     private static final String[] CAMERA = {"cameraservice", "cameraprovider", "camera3", "camera2client"};
     /** The unit maker's own parts say a lot about the radio and the phone: only these words of theirs. */
-    private static final Pattern MAKER = Pattern.compile("^(tw(?!itter)|topway|john|mcu).*");
-    private static final Pattern MAKER_WORDS = Pattern.compile("(?<![a-z])(acc|sleep|wake|power|reverse|volt|gps|reboot|shutdown)(?![a-z])");
+    private static final Pattern MAKER = Pattern.compile("^(tw(?!itter)|topway|john|mcu|syu|fyt|com\\.syu|com\\.fyt).*");
+    private static final Pattern MAKER_WORDS = Pattern.compile("(?<![a-z])(acc|sleep|wake|power|reverse|backcar|camera|volt|gps|reboot|shutdown)(?![a-z])");
     private static final String[] MANAGER_WORDS = {"com.carunit", "anr in", "system_server", "system process", "low memory"};
 
     private final Map<String, int[]> counts = new HashMap<>();
@@ -64,9 +64,11 @@ final class LogFilter {
     /** How many lines of this tag to keep in ten seconds, 0 for none. */
     private int limit(String tag, String text, char level) {
         // What this unit says every second about nothing.
-        if (tag.equals("powerhintcallback") || text.startsWith("svid:") || text.contains("ring_buffer_get")
+        if (tag.equals("powerhintcallback") || tag.equals("cam3powerperf") || tag.equals("batteryexternalstatsworker") || text.startsWith("svid:") || text.contains("ring_buffer_get")
                 || text.contains("modem info is invalid") || text.contains("gps_getPowerResponse")) return 0;
         if (CRASH.contains(" " + tag + " ")) return 60;
+        // The unit's word on reverse and its camera input, whatever the tag.
+        if (text.contains("backcar") || text.contains("car-reverse") || text.contains("AHD")) return 4;
         String low = text.toLowerCase(Locale.US);
         if (tag.equals("activitymanager") || tag.equals("activitytaskmanager") || tag.equals("process")) {
             return has(low, MANAGER_WORDS) ? 10 : 0;

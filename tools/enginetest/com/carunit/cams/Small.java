@@ -47,6 +47,9 @@ public class Small {
         ok("the unit's noise dropped", f.take(line("E", "PowerHintCallback", "sceneId: 0 is invalid"), 40_000) == null
                 && f.take(line("E", "GNSSMGT", "__ring_buffer_get: ringbuffer has not enough data to get!"), 40_000) == null
                 && f.take(line("E", "GNSSMGT", "gps_power_Statusync: idle off fail, tried [1] times"), 40_000) != null);
+        ok("the unit's word on reverse kept", f.take(line("I", "HandlerMain", "backcar : 1"), 60_000) != null
+                && f.take(line("W", "com.syu.us", "camera open 1"), 60_000) != null && f.take(line("I", "SyuBt", "call from 0555123456"), 60_000) == null
+                && f.take(line("I", "Cam3PowerPerf", "52, SprdCameraSystemPerformance: E"), 60_000) == null);
         ok("not a log line", f.take("--------- beginning of main", 0) == null && f.take("", 0) == null && f.take(null, 0) == null
                 && f.take("12-22 11:52:08.123  1234  5678 W", 0) == null && f.take("12-22 11:52:08.123  1234  5678 W Tag without colon", 0) == null);
     }
@@ -54,13 +57,13 @@ public class Small {
     static void track() {
         Track t = new Track();
         ok("empty", t.isEmpty());
-        for (int i = 0; i < 200; i++) t.add(i * 1000L, 27.5 + i * 1e-4, 41.7, 100, 90, 3, i < 150 ? "12 طريق, الملك" : "13 آخر", 0.9f, i > 180 ? "38524@400" : null);
+        for (int i = 0; i < 200; i++) t.add(i * 1000L, 27.5 + i * 1e-4, 41.7, 100, 90, 3, i < 150 ? "12 طريق, الملك" : "13 آخر", 0.9f, i > 180 ? "90001@400" : null);
         String s = t.text("سبب", "وقت", 180_000L);
         String[] l = s.split("\n");
         ok("90 lines and a head", l.length == 91 && l[0].startsWith(Track.HEAD));
         ok("oldest first: " + l[1], l[1].startsWith("-70.0,27.51100,41.70000,100,90,3,12 طريق  الملك,90,"));
         ok("same road as a mark: " + l[2], l[2].contains(",3,\",90,"));
-        ok("last: " + l[90], l[90].startsWith("19.0,") && l[90].endsWith("38524@400"));
+        ok("last: " + l[90], l[90].startsWith("19.0,") && l[90].endsWith("90001@400"));
     }
 
     /** Steps every 5 s; returns the first moment (s) the wanted word is said, or -1. */

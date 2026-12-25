@@ -60,6 +60,8 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk CarCheck.apk
           cp home/build/outputs/apk/release/home-release.apk CarHome.apk
           cp cams/build/outputs/apk/release/cams-release.apk CarCams.apk
+          # Only for the test below, never released.
+          cp "$(find tools/fakeunit/build/outputs/apk/release -name '*.apk' | head -n 1)" FakeUnit.apk
           ls -la *.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -68,6 +70,7 @@ jobs:
             CarHome.apk
             CarCheck.apk
             CarCams.apk
+            FakeUnit.apk
 
   # Runs the launcher and the cameras app on an Android 10 emulator before anything is released.
   smoke:

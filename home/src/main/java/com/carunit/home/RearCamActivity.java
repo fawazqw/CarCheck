@@ -72,7 +72,16 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
     private volatile long openedAt;
     /** This opening has shown a picture. */
     private boolean seen;
-    private Reverse reverse;
+    /** The camera that sends frames of one colour: the right input, only nothing comes in on it yet. "" for none. */
+    private String lit = "";
+    /** Waiting on that one instead of going round. */
+    private boolean stay;
+    /** The one colour, for the diary. */
+    private int tint;
+    /** Only for the test on the emulator, whose camera always has a picture: until then it is taken for none. */
+    private long blankUntil;
+    /** What the unit says about reverse; null on another make. */
+    private Unit unit;
     /** Screens of ours in this process: it ends with the last one. */
     private static int alive;
 
@@ -88,6 +97,7 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        blankUntil = android.os.SystemClock.elapsedRealtime() + getIntent().getIntExtra("blank", 0) * 1000L;
         manager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         HandlerThread thread = new HandlerThread("rear");
         thread.start();
@@ -185,11 +195,10 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         super.onResume();
         showing = true;
         tell(true);
-        reverse = Reverse.listen(main, new Runnable() {
+        unit = Unit.listen(this, new int[][] {{Unit.MAIN, Unit.REVERSE, Unit.REVERSE}}, new Unit.Word() {
             @Override
-            public void run() {
-                Events.add(RearCamActivity.this, "الكاميرا الخلفية: رجّعت ريوس، تركتها لشاشة المسجل");
-                finish();
+            public void heard(int module, int code, int[] ints, float[] floats, String[] texts) {
+                if (ints != null && ints.length > 0 && ints[0] == 1) main.post(inReverse);
             }
         });
         main.postDelayed(enough, MOST);
@@ -200,8 +209,8 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
     protected void onPause() {
         showing = false;
         close();
-        if (reverse != null) reverse.stop();
-        reverse = null;
+        if (unit != null) unit.close();
+        unit = null;
         main.removeCallbacksAndMessages(null);
         tell(false);
         super.onPause();
@@ -222,6 +231,16 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
             }
         }, 600);
     }
+
+    /** The unit's own screen needs the camera now. */
+    private final Runnable inReverse = new Runnable() {
+        @Override
+        public void run() {
+            if (!showing || isFinishing()) return;
+            Events.add(RearCamActivity.this, "الكاميرا الخلفية: رجّعت ريوس، تركتها لشاشة المسجل");
+            finish();
+        }
+    };
 
     private final Runnable enough = new Runnable() {
         @Override
@@ -295,14 +314,14 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         });
     }
 
-    /** The cameras in the order to try: the one that gave a picture, the one the unit itself opened, the rest. */
+    /** The cameras in the order to try: the one that gave a picture, those the unit itself opened, the rest. */
     private void list() {
         try {
             ids = manager.getCameraIdList();
         } catch (Throwable t) {
             ids = new String[0];
         }
-        String[] first = {getIntent().getStringExtra("first"), Store.rearGood(this)};
+        String[] first = {getIntent().getStringExtra("first"), Store.rearUnit(this), Store.rearGood(this)};
         for (String f : first) {
             for (int i = 1; i < ids.length; i++) {
                 if (!ids[i].equals(f)) continue;
@@ -364,7 +383,8 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
                 @Override
                 public void run() {
                     if (!showing || turns != turn) return;
-                    // Something stronger took it: the unit's reverse screen.
+                    // Something stronger took it: the unit's reverse screen. So this is the one to begin with.
+                    Store.setRearUnit(RearCamActivity.this, id);
                     Events.add(RearCamActivity.this, "الكاميرا الخلفية: كاميرا " + id + " أخذها تطبيق ثاني (شاشة الريوس غالبًا)");
                     finish();
                 }
@@ -411,22 +431,41 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
                 if (!showing || turns != turn || !running) return;
                 if (round == 0) {
                     Events.add(RearCamActivity.this, "الكاميرا الخلفية: كاميرا " + id + " بدون صورة · " + size + " · "
-                            + (frames == 0 ? "ولا إطار" : "لون واحد (" + frames + " إطار)") + " · " + why);
+                            + (frames == 0 ? "ولا إطار" : String.format(java.util.Locale.US, "لون واحد #%06X (%d إطار)", tint & 0xFFFFFF, frames)) + " · " + why);
                 }
+                if (frames > 0) lit = id;
                 step(true);
             }
         });
     }
 
-    /** On to the next camera; after the last one it says so and goes on trying, in case reverse gives it power. */
+    /**
+     * On to the next camera. After the last one it stays with the one that sends frames, so that the
+     * picture shows the moment something comes in; without one it says so and goes round again.
+     */
     private void step(boolean itself) {
         close();
+        stay = false;
         at = (at + 1) % ids.length;
         if (itself && ++tried >= ids.length) {
             tried = 0;
-            if (round++ == 0) Events.add(this, "الكاميرا الخلفية: ولا كاميرا من " + ids.length + " أعطت صورة");
-            say("ولا كاميرا من " + ids.length + " أعطت صورة.\nالأغلب إن كهرب الكاميرا يجي من الريوس بس.\n\n"
-                    + "للتأكد وأنت واقف: دوس الفرامل، وحط ريوس والشاشة هذي مفتوحة.");
+            if (round++ == 0) {
+                Events.add(this, "الكاميرا الخلفية: ولا كاميرا من " + ids.length + " أعطت صورة"
+                        + (lit.isEmpty() ? "" : "، أنتظرها على كاميرا " + lit));
+            }
+            for (int i = 0; i < ids.length; i++) {
+                if (!ids[i].equals(lit)) continue;
+                at = i;
+                stay = true;
+            }
+            if (!stay) {
+                say("ولا كاميرا من " + ids.length + " أعطت صورة.\n\nوأنت واقف: حط ريوس مرة، وارجع افتح هالشاشة.\n"
+                        + "بعض المسجلات ما تشغّل مدخل الكاميرا إلا بعد أول ريوس.");
+            } else {
+                say("وصلت لكاميرا الريوس، بس ما تجيها صورة.\nالغالب إن كهربها ما يشتغل إلا مع الريوس.\n\n"
+                        + (unit != null ? "من إعدادات المصنع شغّل «Reverse power supply»،\nوتطلع الصورة هنا."
+                        : "خل الفني يوصل كهربها على ACC، وتطلع الصورة هنا."));
+            }
         }
         main.postDelayed(new Runnable() {
             @Override
@@ -467,7 +506,7 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
                 Store.setRearGood(RearCamActivity.this, id);
                 Events.add(RearCamActivity.this, "الكاميرا الخلفية: فيه صورة · كاميرا " + id + " من " + ids.length + " · " + size + " · دوران " + sensor
                         + " · بعد " + open / 100 / 10f + " ث");
-            } else if (!seen && open > 4500) {
+            } else if (!seen && open > 4500 && (!stay || frames == 0)) {
                 nothing(turns, "بعد " + open / 1000 + " ث");
             }
         }
@@ -486,12 +525,19 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         small.getPixels(px, 0, 32, 0, 0, 32, 18);
         int min = 255;
         int max = 0;
+        int red = 0;
+        int green = 0;
+        int blue = 0;
         for (int p : px) {
             int g = ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255)) / 3;
             min = Math.min(min, g);
             max = Math.max(max, g);
+            red += p >> 16 & 255;
+            green += p >> 8 & 255;
+            blue += p & 255;
         }
-        return max - min < 8;
+        tint = red / px.length << 16 | green / px.length << 8 | blue / px.length;
+        return max - min < 8 || android.os.SystemClock.elapsedRealtime() < blankUntil;
     }
 
     private void say(String s) {

@@ -62,6 +62,9 @@ final class Store {
     private static SharedPreferences rear(Context c) { return c.getSharedPreferences("rearcam", Context.MODE_PRIVATE); }
     /** The camera that last gave a picture. */
     static String rearGood(Context c) { return rear(c).getString("good", ""); }
+    /** The one the unit's own reverse screen took from ours. */
+    static String rearUnit(Context c) { return rear(c).getString("unit", ""); }
+    static void setRearUnit(Context c, String v) { rear(c).edit().putString("unit", v).apply(); }
     static void setRearGood(Context c, String v) { rear(c).edit().putString("good", v).apply(); }
     /** The camera another app (the unit's reverse screen) last opened: tried first. */
     static String unitCamera(Context c) { return sp(c).getString("unitCamera", ""); }

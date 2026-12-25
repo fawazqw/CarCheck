@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- For the emulator only: answers like the service of the unit's maker, so that Unit.java is tested against real AIDL. -->
+    <application android:allowBackup="false" android:label="Fake unit">
+        <service android:name="app.ToolkitService" android:exported="true" />
+    </application>
+</manifest>

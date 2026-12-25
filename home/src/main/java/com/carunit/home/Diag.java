@@ -28,19 +28,13 @@ final class Diag {
         } catch (Throwable t) {
             Report.line(b, "cameras", "failed: " + t);
         }
-        String unit;
-        try {
-            Class.forName("android.tw.john.TWUtil");
-            unit = "yes";
-        } catch (Throwable t) {
-            unit = "no";
-        }
-        Report.line(b, "the maker's class for reverse", unit);
         StringBuilder own = new StringBuilder();
         try {
             int n = 0;
             for (android.content.pm.PackageInfo p : c.getPackageManager().getInstalledPackages(android.content.pm.PackageManager.GET_ACTIVITIES)) {
-                if (p.packageName.startsWith("com.carunit") || p.activities == null) continue;
+                // The chip maker's own test screens and Google's say nothing about this unit.
+                if (p.packageName.startsWith("com.carunit") || p.packageName.startsWith("com.sprd") || p.packageName.startsWith("com.google")
+                        || p.activities == null) continue;
                 for (android.content.pm.ActivityInfo a : p.activities) {
                     if (!DimHost.cameraName(a.name) && !DimHost.cameraName(p.packageName) || n >= 40) continue;
                     n++;
@@ -52,6 +46,51 @@ final class Diag {
             own.append("failed: ").append(t);
         }
         Report.line(b, "the unit's camera screens", own.length() == 0 ? "none found" : own);
+    }
+
+    /** Which firmware the unit has: without it nobody can say which update fits. Never a serial or a phone number. */
+    private static void firmware(Context c, StringBuilder b) {
+        Report.head(b, "the unit's firmware");
+        String[] tell = {"fyt", "syu", "mcu", "baseband", "ro.build.display", "ro.build.date]", "ro.build.version.incremental",
+                "ro.product.model", "ro.product.name", "camera", "ahd"};
+        String[] never = {"serial", "imei", "meid", "iccid", "imsi", "macaddr", ".mac", ".sn]"};
+        int n = 0;
+        for (String l : Report.run(3000, "getprop").split("\n")) {
+            String name = l.substring(0, Math.max(0, l.indexOf(':'))).toLowerCase(java.util.Locale.US);
+            if (n >= 90 || !has(name, tell) || has(name, never)) continue;
+            n++;
+            b.append(l.length() > 200 ? l.substring(0, 200) : l).append('\n');
+        }
+        if (n == 0) b.append("(nothing readable)\n");
+        Report.head(b, "the maker's apps");
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        n = 0;
+        try {
+            for (android.content.pm.PackageInfo p : pm.getInstalledPackages(android.content.pm.PackageManager.GET_ACTIVITIES)) {
+                if (!p.packageName.startsWith("com.syu.") && !p.packageName.startsWith("com.fyt.") && !p.packageName.startsWith("com.tw.")) continue;
+                n++;
+                b.append(p.packageName).append(' ').append(p.versionName).append(" (").append(p.versionCode).append(')')
+                        .append(p.applicationInfo != null && !p.applicationInfo.enabled ? " · off" : "")
+                        .append(pm.getLaunchIntentForPackage(p.packageName) == null ? "" : " · has an icon");
+                if (p.activities != null) {
+                    int k = 0;
+                    for (android.content.pm.ActivityInfo a : p.activities) {
+                        if (a.exported && k++ < 8) b.append(k == 1 ? " · opens: " : ", ").append(a.name);
+                    }
+                }
+                b.append('\n');
+            }
+        } catch (Throwable t) {
+            b.append("failed: ").append(t).append('\n');
+        }
+        if (n == 0) b.append("(none)\n");
+        Report.head(b, "what the maker's service says now (0 the unit, 7 the car: number = value)");
+        b.append(Unit.values(c));
+    }
+
+    private static boolean has(String s, String[] words) {
+        for (String w : words) if (s.contains(w)) return true;
+        return false;
     }
 
     static void state(Context c, StringBuilder b) {
@@ -68,5 +107,6 @@ final class Diag {
                 : Report.dur(System.currentTimeMillis() - t) + " old (" + Report.stamp(t) + ")")
                 + " · showing " + (Weather.current(c) != null) + " · internet " + HomeActivity.net(c));
         Report.line(b, "position for sunset/weather", Store.hasLocation(c) ? "saved " + Report.stamp(Store.locTime(c)) : "none");
+        firmware(c, b);
     }
 }
