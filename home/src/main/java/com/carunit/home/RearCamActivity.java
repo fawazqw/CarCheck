@@ -126,7 +126,13 @@ public class RearCamActivity extends Activity implements TextureView.SurfaceText
         message.setGravity(Gravity.CENTER);
         message.setLineSpacing(0, 1.3f);
         message.setTextDirection(View.TEXT_DIRECTION_RTL);
-        root.addView(message, new FrameLayout.LayoutParams(U.u(760), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        // An input with nothing on it may be blue, grey or white: the words stand on their own ground.
+        message.setBackground(U.press(0xE6101010, 0, 20));
+        message.setPadding(U.u(24), U.u(16), U.u(24), U.u(16));
+        FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(U.u(640), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        // Clear of the camera bubble above it.
+        mp.topMargin = U.u(70);
+        root.addView(message, mp);
 
         LinearLayout side = U.col(this);
         side.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);

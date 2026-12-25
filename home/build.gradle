@@ -11,7 +11,7 @@ android {
         minSdk 26
         // The unit runs Android 10.
         targetSdk 29
-        versionCode 20
+        versionCode 21
         versionName '2.1.4'
     }
 
